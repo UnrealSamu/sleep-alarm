@@ -1,0 +1,67 @@
+name: SleepAlarm
+options:
+  deploymentTarget:
+    iOS: "26.1"
+    watchOS: "26.0"
+packages:
+  SleepCore:
+    path: SleepCore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  SleepAlarm:
+    type: application
+    platform: iOS
+    sources: [iOS, Shared]
+    scheme: {}
+    info:
+      path: Generated/iOS-Info.plist
+      properties:
+        CFBundleDisplayName: Sleep Alarm
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        NSAlarmKitUsageDescription: Imposta la sveglia in base a quando ti sei addormentato.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: it.sleepalarm.app
+    dependencies:
+      - package: SleepCore
+      - target: SleepAlarmWatch
+  SleepAlarmWatch:
+    type: application
+    platform: watchOS
+    sources: [Watch, Shared]
+    info:
+      path: Generated/Watch-Info.plist
+      properties:
+        CFBundleDisplayName: Sleep Alarm
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: it.sleepalarm.app
+        NSMotionUsageDescription: Il movimento del polso serve a capire quando ti addormenti.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: it.sleepalarm.app.watchkitapp
+    dependencies:
+      - package: SleepCore
+      - target: SleepAlarmComplication
+  SleepAlarmComplication:
+    type: app-extension
+    platform: watchOS
+    sources: [Complication]
+    info:
+      path: Generated/Complication-Info.plist
+      properties:
+        CFBundleDisplayName: Sleep Alarm
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: it.sleepalarm.app.watchkitapp.complication
