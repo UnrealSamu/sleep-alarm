@@ -1,0 +1,45 @@
+# Compila WatchBridge (MIT, https://github.com/AdminZachary/WatchBridge) v0.1.9
+# con la correzione dell'accesso Apple ID proposta nella sua pull request 37.
+# Solo avvio manuale; il sorgente è fissato a un commit preciso.
+name: Build WatchBridge
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Mantieni i fine riga originali (la patch deve combaciare)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: AdminZachary/WatchBridge
+          ref: 712a855037cf5014f69d36944b3569dd9b8c47fb
+          path: wb
+          persist-credentials: false
+      - name: Applica la correzione
+        run: git -C wb apply --verbose ../tools/watchbridge/signin-fix.patch
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: choco install strawberryperl make --no-progress
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compila
+        shell: pwsh
+        working-directory: wb
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: ./scripts/Build-Windows.ps1 -BuildExecutable
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchBridge-windows
+          if-no-files-found: error
+          path: wb/artifacts/windows/*
