@@ -61,7 +61,11 @@ actor NightMonitor {
     }
 
     private func report(_ onset: Date?, _ detail: String) async -> String {
-        await WatchLink.shared.send(onset: onset, detail: detail)
+        let wakes = UserDefaults.standard.integer(forKey: WatchDelegate.wakeCountKey)
+        let conditions = await Diary.conditions()
+        let full = "\(detail) | risvegli \(wakes), \(conditions)"
+        Diary.add(full)
+        await WatchLink.shared.send(onset: onset, detail: full)
         return detail
     }
 
