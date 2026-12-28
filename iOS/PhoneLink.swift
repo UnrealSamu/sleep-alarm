@@ -3,6 +3,8 @@ import WatchConnectivity
 
 final class PhoneLink: NSObject, WCSessionDelegate {
     private let service: AlarmService
+    /// The Watch sends every report twice, by message and by queue.
+    private var handled: [Double] = []
 
     init(service: AlarmService) {
         self.service = service
@@ -15,13 +17,19 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     private func handle(_ payload: [String: Any], via channel: String) {
         let onset = (payload[Report.onset] as? Double).map(Date.init(timeIntervalSince1970:))
         let detail = payload[Report.detail] as? String ?? "?"
+        let diary = payload[Report.diary] as? String
         let sentAt = payload[Report.sentAt] as? Double
+        if let sentAt {
+            guard !handled.contains(sentAt) else { return }
+            handled = Array((handled + [sentAt]).suffix(50))
+        }
         let delay = sentAt.map { Int(Date.now.timeIntervalSince1970 - $0) } ?? -1
         Task { @MainActor in
             let app = UIApplication.shared
             let state = app.isProtectedDataAvailable ? "sbloccato" : "bloccato"
             let token = app.beginBackgroundTask()
-            await service.receive(onset: onset, detail: "\(detail) [\(channel), ritardo \(delay)s, iPhone \(state)]").value
+            await service.receive(
+                onset: onset, detail: "\(detail) [\(channel), ritardo \(delay)s, iPhone \(state)]", diary: diary).value
             app.endBackgroundTask(token)
         }
     }

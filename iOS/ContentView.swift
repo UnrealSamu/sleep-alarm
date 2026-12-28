@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @Bindable var service: AlarmService
     @State private var manualDate = Date.now.addingTimeInterval(8 * 3600)
+    @State private var copied = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -35,17 +36,29 @@ struct ContentView: View {
                 Section("Prove") {
                     Button("Sveglia di prova tra 2 minuti") { service.testAlarm() }
                     Button("Cancella le sveglie dell'app", role: .destructive) { service.cancelAll() }
-                    NavigationLink("Registro") {
-                        List(service.log.indices, id: \.self) { i in
-                            Text(service.log[i]).font(.caption.monospaced())
-                        }
-                        .navigationTitle("Registro")
-                        .toolbar { ShareLink(item: service.log.joined(separator: "\n")) }
+                    Button(copied ? "Copiato" : "Copia diario e registro") {
+                        UIPasteboard.general.string = service.fullReport
+                        copied = true
                     }
+                    lines("Diario del Watch", service.watchDiary)
+                    lines("Registro", service.log)
                 }
             }
             .navigationTitle("Sleep Alarm")
-            .onChange(of: scenePhase) { service.refreshAuthorization() }
+            .onChange(of: scenePhase) {
+                service.refreshAuthorization()
+                copied = false
+            }
+        }
+    }
+
+    private func lines(_ title: String, _ lines: [String]) -> some View {
+        NavigationLink(title) {
+            List(lines.indices, id: \.self) { i in
+                Text(lines[i]).font(.caption.monospaced())
+            }
+            .navigationTitle(title)
+            .toolbar { ShareLink(item: service.fullReport) }
         }
     }
 

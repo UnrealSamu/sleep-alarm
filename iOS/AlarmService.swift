@@ -17,6 +17,8 @@ final class AlarmService {
         var minutes = 510
         var enabled = true
         var log: [String] = []
+        /// Optional, so that data saved by older versions can still be read.
+        var watchDiary: String?
     }
 
     private static let key = "stored"
@@ -35,6 +37,20 @@ final class AlarmService {
     var isManual: Bool { data.night?.manual ?? false }
     var lastSync: Date? { data.lastSync }
     var log: [String] { data.log }
+    var watchDiary: [String] { data.watchDiary?.components(separatedBy: "\n") ?? [] }
+
+    /// Everything needed to understand a night, ready to be pasted.
+    var fullReport: String {
+        """
+        Sveglia automatica: \(enabled ? "sì" : "no"), durata \(minutes) min, permesso \(authorization)
+
+        DIARIO DEL WATCH
+        \(watchDiary.joined(separator: "\n"))
+
+        REGISTRO DELL'IPHONE
+        \(log.joined(separator: "\n"))
+        """
+    }
 
     var minutes: Int {
         get { data.minutes }
@@ -89,8 +105,9 @@ final class AlarmService {
 
     /// Called for every report from the Watch.
     @discardableResult
-    func receive(onset: Date?, detail: String) -> Task<Void, Never> {
+    func receive(onset: Date?, detail: String, diary: String?) -> Task<Void, Never> {
         data.lastSync = .now
+        if let diary { data.watchDiary = diary }
         note("Watch: \(detail)")
         return enqueue { service in
             guard let onset else { return }

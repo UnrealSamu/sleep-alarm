@@ -8,13 +8,17 @@ extension CMSensorDataList: @retroactive Sequence {
     }
 }
 
+struct NightResult: Sendable {
+    var onset: Date?
+    var detail: String
+}
+
 /// Keeps the accelerometer recording, turns it into one value per minute
 /// and looks for the moment the wearer fell asleep.
 actor NightMonitor {
     static let shared = NightMonitor()
 
     private struct Progress: Codable {
-        var processedUpTo: Date?
         var epochs: [Epoch] = []
     }
 
@@ -22,13 +26,13 @@ actor NightMonitor {
     private let planner = AlarmPlanner()
     private let key = "progress"
 
-    @discardableResult
-    func run(source: String) async -> String {
+    /// `limit` is how many seconds may be spent reading; the rest is read next time.
+    func run(source: String, limit: TimeInterval) -> NightResult {
         guard CMSensorRecorder.isAccelerometerRecordingAvailable() else {
-            return await report(nil, "\(source): registrazione non disponibile")
+            return NightResult(detail: "\(source): registrazione non disponibile")
         }
         if CMSensorRecorder.authorizationStatus() == .denied {
-            return await report(nil, "\(source): permesso movimento negato")
+            return NightResult(detail: "\(source): permesso movimento negato")
         }
         // Each call extends the recording; it continues while the app is suspended.
         recorder.recordAccelerometer(forDuration: 12 * 3600)
@@ -40,13 +44,17 @@ actor NightMonitor {
 
         // New samples can take up to 3 minutes to become readable.
         let end = floorToMinute(now.addingTimeInterval(-3 * 60))
-        var from = max(progress.processedUpTo ?? windowStart, windowStart)
+        // Always resume after the last minute really read: samples that were not
+        // available yet (for example right after a restart) must be asked for again.
+        var from = max(progress.epochs.last?.start.addingTimeInterval(60) ?? windowStart, windowStart)
 
-        while from < end && !Task.isCancelled {
+        while from < end && !Task.isCancelled && Date.now.timeIntervalSince(now) < limit {
             let to = min(from.addingTimeInterval(10 * 60), end)
-            progress.epochs += epochs(from: from, to: to)
-            progress.processedUpTo = to
-            save(progress)
+            let new = autoreleasepool { epochs(from: from, to: to) }
+            if !new.isEmpty {
+                progress.epochs += new
+                save(progress)
+            }
             from = to
         }
 
@@ -54,19 +62,13 @@ actor NightMonitor {
         let median = lastHour.isEmpty ? 0 : lastHour[lastHour.count / 2]
         let onset = OnsetDetector().onset(
             in: progress.epochs.filter { $0.start < windowStart.addingTimeInterval(12 * 3600) })
-        let found = onset.map { "addormentamento \($0.formatted(date: .omitted, time: .shortened))" }
-            ?? "nessun addormentamento"
-        let detail = "\(source): \(found), \(progress.epochs.count) min, movimento mediano \(String(format: "%.4f", median)) g"
-        return await report(onset, detail)
-    }
-
-    private func report(_ onset: Date?, _ detail: String) async -> String {
-        let wakes = UserDefaults.standard.integer(forKey: WatchDelegate.wakeCountKey)
-        let conditions = await Diary.conditions()
-        let full = "\(detail) | risvegli \(wakes), \(conditions)"
-        Diary.add(full)
-        await WatchLink.shared.send(onset: onset, detail: full)
-        return detail
+        let found = onset.map { "addormentamento \(Diary.time($0))" } ?? "nessun addormentamento"
+        let upTo = progress.epochs.last.map { "dati fino alle \(Diary.time($0.start))" } ?? "nessun dato"
+        let seconds = String(format: "%.1f", Date.now.timeIntervalSince(now))
+        let detail = "\(source): \(found), \(progress.epochs.count) min, \(upTo), "
+            + "movimento mediano \(String(format: "%.4f", median)) g, "
+            + "calcolo \(seconds) s\(from < end ? " (da finire)" : "")"
+        return NightResult(onset: onset, detail: detail)
     }
 
     private func epochs(from: Date, to: Date) -> [Epoch] {
@@ -97,11 +99,12 @@ actor NightMonitor {
     }
 
     private func load() -> Progress {
-        UserDefaults.standard.data(forKey: key)
-            .flatMap { try? JSONDecoder().decode(Progress.self, from: $0) } ?? Progress()
+        // The previous version kept its data outside the shared storage.
+        let data = Store.defaults.data(forKey: key) ?? UserDefaults.standard.data(forKey: key)
+        return data.flatMap { try? JSONDecoder().decode(Progress.self, from: $0) } ?? Progress()
     }
 
     private func save(_ progress: Progress) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(progress), forKey: key)
+        Store.defaults.set(try? JSONEncoder().encode(progress), forKey: key)
     }
 }

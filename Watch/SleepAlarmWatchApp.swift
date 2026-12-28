@@ -1,5 +1,6 @@
 import SwiftUI
 import WatchKit
+import WidgetKit
 
 enum Refresh {
     static let identifier = "night"
@@ -22,7 +23,7 @@ enum Refresh {
         }
     }
 
-    /// Opening the app must not push back a wake that is still due.
+    /// Running for another reason must not push back a wake that is still due.
     static func scheduleIfNeeded() {
         if let next = UserDefaults.standard.object(forKey: nextKey) as? Date {
             if next > .now { return }
@@ -32,38 +33,76 @@ enum Refresh {
     }
 }
 
+/// One complete check: read the movement, look for the onset, tell the iPhone.
+enum Check {
+    @discardableResult
+    static func run(source: String, limit: TimeInterval) async -> String {
+        var night = await NightMonitor.shared.run(source: source, limit: limit)
+        let short = night.detail
+        night.detail += " | \(await conditions())"
+        Diary.add(night.detail)
+        await WatchLink.shared.send(night)
+        return short
+    }
+
+    /// The conditions that can keep watchOS from waking the app.
+    @MainActor
+    private static func conditions() async -> String {
+        let device = WKInterfaceDevice.current()
+        device.isBatteryMonitoringEnabled = true
+        let charging = device.batteryState == .charging || device.batteryState == .full
+        let complications = await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                continuation.resume(returning: (try? result.get()).map { "\($0.count)" } ?? "?")
+            }
+        }
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled ? "sì" : "no"
+        return "risvegli watchOS \(Store.Counter.system.value), iPhone \(Store.Counter.phone.value), "
+            + "icona \(Store.Counter.icon.value), "
+            + "batteria \(Int(device.batteryLevel * 100))%\(charging ? " in carica" : ""), "
+            + "risparmio energetico \(lowPower), complicazioni \(complications)"
+    }
+}
+
 /// Receives the background wakes through the WatchKit delegate: on the first
 /// night the SwiftUI `.backgroundTask` modifier never delivered one.
 final class WatchDelegate: NSObject, WKApplicationDelegate {
-    static let wakeCountKey = "wakeCount"
-    static let lastWakeKey = "lastWake"
-
     func applicationDidFinishLaunching() {
-        Diary.add("app avviata, watchOS \(WKInterfaceDevice.current().systemVersion)")
+        Diary.add("app avviata, watchOS \(WKInterfaceDevice.current().systemVersion)"
+            + (Store.isShared ? "" : ", icona separata dall'app"))
     }
 
     func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
         for task in backgroundTasks {
-            guard task is WKApplicationRefreshBackgroundTask else {
-                Diary.add("altra attività di sistema: \(type(of: task))")
-                task.setTaskCompletedWithSnapshot(false)
-                continue
-            }
             // A wake delivered while the app is on screen does not prove anything.
             let inBackground = WKApplication.shared().applicationState != .active
-            if inBackground {
-                // Counted on the watch, so a wake is visible even if the report is lost.
-                let defaults = UserDefaults.standard
-                defaults.set(defaults.integer(forKey: Self.wakeCountKey) + 1, forKey: Self.wakeCountKey)
-                defaults.set(Date.now, forKey: Self.lastWakeKey)
-            }
-            Diary.add(inBackground ? "RISVEGLIO ricevuto" : "risveglio ricevuto con l'app aperta")
-            // Plan the next wake first, in case this one is cut short.
-            Refresh.schedule()
-            Task {
-                await NightMonitor.shared.run(source: inBackground ? "sfondo" : "app aperta")
+            switch task {
+            case is WKApplicationRefreshBackgroundTask:
+                if inBackground { Store.Counter.system.increment() }
+                Diary.add(inBackground ? "RISVEGLIO da watchOS" : "risveglio da watchOS con l'app aperta")
+                // Plan the next wake first, in case this one is cut short.
+                Refresh.schedule()
+                check(task, source: inBackground ? "sfondo" : "app aperta")
+            case is WKWatchConnectivityRefreshBackgroundTask:
+                if inBackground { Store.Counter.phone.increment() }
+                Diary.add(inBackground ? "RISVEGLIO dall'iPhone" : "chiamata dell'iPhone con l'app aperta")
+                Refresh.scheduleIfNeeded()
+                check(task, source: "iPhone")
+            default:
                 task.setTaskCompletedWithSnapshot(false)
             }
+        }
+    }
+
+    private func check(_ task: WKRefreshBackgroundTask, source: String) {
+        let work = Task {
+            await WatchLink.shared.settle()
+            await Check.run(source: source, limit: 8)
+            task.setTaskCompletedWithSnapshot(false)
+        }
+        task.expirationHandler = {
+            Diary.add("watchOS ha chiesto di fermarsi (\(source))")
+            work.cancel()
         }
     }
 }
@@ -85,23 +124,18 @@ struct SleepAlarmWatchApp: App {
 
 struct WatchView: View {
     @State private var status = "Avvio…"
-    @AppStorage(WatchDelegate.wakeCountKey) private var wakeCount = 0
-    @AppStorage(Diary.key) private var diary = ""
-
-    private var wakeSummary: String {
-        let last = UserDefaults.standard.object(forKey: WatchDelegate.lastWakeKey) as? Date
-        let time = last.map { ", ultimo \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
-        return "Risvegli automatici: \(wakeCount)\(time)"
-    }
+    @State private var diary = ""
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
                 Text(status).font(.footnote)
                 Button("Controlla ora") { Task { await refresh() } }
-                Text(wakeSummary).font(.footnote)
-                Text("Metti la complicazione Sleep Alarm sul quadrante.")
-                    .font(.caption2).foregroundStyle(.secondary)
+                Text("Risvegli da soli").font(.footnote.bold())
+                counter("watchOS", .system)
+                counter("iPhone", .phone)
+                counter("Icona", .icon)
                 Text("Diario").font(.footnote.bold())
                 Text(diary)
                     .font(.caption2)
@@ -109,10 +143,28 @@ struct WatchView: View {
             }
         }
         .task { await refresh() }
+        // Coming back to the app only shows what happened, without starting a check.
+        .onChange(of: scenePhase) { reloadDiary() }
+    }
+
+    private func counter(_ name: String, _ counter: Store.Counter) -> some View {
+        // Reading `diary` makes the numbers follow it.
+        let _ = diary
+        let last = counter.last.map { ", ultimo \(Diary.time($0))" } ?? ""
+        return Text("\(name): \(counter.value)\(last)").font(.footnote)
+    }
+
+    private func reloadDiary() {
+        diary = Store.defaults.string(forKey: Diary.key) ?? ""
     }
 
     private func refresh() async {
+        Store.defaults.set(Date.now, forKey: Store.appOpenedKey)
         Refresh.scheduleIfNeeded()
-        status = await NightMonitor.shared.run(source: "app aperta")
+        status = await Check.run(source: "app aperta", limit: 120)
+        // Starts the icon's own cycle of updates.
+        Store.defaults.set(Date.now, forKey: Store.appOpenedKey)
+        WidgetCenter.shared.reloadAllTimelines()
+        reloadDiary()
     }
 }

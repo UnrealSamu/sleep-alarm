@@ -9,7 +9,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1"
+    MARKETING_VERSION: "0.2"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   SleepAlarm:
@@ -24,6 +24,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        UIBackgroundModes: [audio]
         NSAlarmKitUsageDescription: Imposta la sveglia in base a quando ti sei addormentato.
     settings:
       base:
@@ -34,7 +35,7 @@ targets:
   SleepAlarmWatch:
     type: application
     platform: watchOS
-    sources: [Watch, Shared]
+    sources: [Watch, WatchShared, Shared]
     info:
       path: Generated/Watch-Info.plist
       properties:
@@ -53,15 +54,18 @@ targets:
   SleepAlarmComplication:
     type: app-extension
     platform: watchOS
-    sources: [Complication]
+    sources: [Complication, WatchShared, Shared]
     info:
       path: Generated/Complication-Info.plist
       properties:
         CFBundleDisplayName: Sleep Alarm
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMotionUsageDescription: Il movimento del polso serve a capire quando ti addormenti.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: it.sleepalarm.app.watchkitapp.widgets
+    dependencies:
+      - package: SleepCore
