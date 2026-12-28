@@ -45,10 +45,6 @@ enum IconCheck {
         Store.defaults.set(true, forKey: busyKey)
         let night = await NightMonitor.shared.run(source: "icona", limit: 5)
         Diary.add(night.detail)
-        if night.onset != nil {
-            WatchLink.shared.activate()
-            await WatchLink.shared.send(night)
-        }
         Store.defaults.set(false, forKey: busyKey)
     }
 }

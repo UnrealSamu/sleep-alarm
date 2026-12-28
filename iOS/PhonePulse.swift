@@ -20,8 +20,9 @@ final class PhonePulse {
         observe(UIApplication.didBecomeActiveNotification)
     }
 
-    /// Returns after the first answer of the Watch, or after 20 seconds: without the
-    /// silent audio iOS suspends the app as soon as the automation ends.
+    /// Returns after the first answer of the Watch, or after 25 seconds, before iOS
+    /// stops the automation. Meanwhile the silent audio and a background task keep
+    /// the app ready for a slower answer.
     func start() async {
         let state = UIApplication.shared.isProtectedDataAvailable ? "sbloccato" : "bloccato"
         service.note("AVVIO AUTOMATICO, iPhone \(state)")
@@ -33,8 +34,10 @@ final class PhonePulse {
             service.note("la sveglia è già a posto")
             return
         }
-        startedAt = .now
+        let began = Date.now
+        startedAt = began
         keepAlive()
+        holdInBackground()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.beat() }
@@ -45,8 +48,21 @@ final class PhonePulse {
         }
         let before = service.lastSync
         beat()
-        for _ in 0..<40 where service.lastSync == before {
-            try? await Task.sleep(for: .milliseconds(500))
+        while service.lastSync == before && Date.now.timeIntervalSince(began) < 25 {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        let audio = player?.isPlaying == true ? "attivo" : "FERMO"
+        let seconds = Int(Date.now.timeIntervalSince(began))
+        service.note(service.lastSync == before
+            ? "ancora nessuna risposta dopo \(seconds) s, audio \(audio)"
+            : "risposta ricevuta dopo \(seconds) s, audio \(audio)")
+    }
+
+    /// Extra time from iOS in case the silent audio cannot start. iOS ends it by itself.
+    private func holdInBackground() {
+        var token = UIBackgroundTaskIdentifier.invalid
+        token = UIApplication.shared.beginBackgroundTask {
+            UIApplication.shared.endBackgroundTask(token)
         }
     }
 

@@ -14,13 +14,14 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         WCSession.default.activate()
     }
 
-    private func handle(_ payload: [String: Any], via channel: String) {
+    /// `done` is called when the report has been used, so a confirmed one is really safe.
+    private func handle(_ payload: [String: Any], via channel: String, done: @escaping () -> Void = {}) {
         let onset = (payload[Report.onset] as? Double).map(Date.init(timeIntervalSince1970:))
         let detail = payload[Report.detail] as? String ?? "?"
         let diary = payload[Report.diary] as? String
         let sentAt = payload[Report.sentAt] as? Double
         if let sentAt {
-            guard !handled.contains(sentAt) else { return }
+            guard !handled.contains(sentAt) else { return done() }
             handled = Array((handled + [sentAt]).suffix(50))
         }
         let delay = sentAt.map { Int(Date.now.timeIntervalSince1970 - $0) } ?? -1
@@ -30,12 +31,20 @@ final class PhoneLink: NSObject, WCSessionDelegate {
             let token = app.beginBackgroundTask()
             await service.receive(
                 onset: onset, detail: "\(detail) [\(channel), ritardo \(delay)s, iPhone \(state)]", diary: diary).value
+            done()
             app.endBackgroundTask(token)
         }
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         handle(message, via: "messaggio")
+    }
+
+    func session(
+        _ session: WCSession, didReceiveMessage message: [String: Any],
+        replyHandler: @escaping ([String: Any]) -> Void
+    ) {
+        handle(message, via: "messaggio") { replyHandler([:]) }
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {

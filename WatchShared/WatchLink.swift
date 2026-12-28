@@ -1,6 +1,15 @@
 import Foundation
 import WatchConnectivity
 
+/// Set from the queue WatchConnectivity uses for its replies.
+private final class Confirmation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var received = false
+
+    func confirm() { lock.withLock { received = true } }
+    var isReceived: Bool { lock.withLock { received } }
+}
+
 final class WatchLink: NSObject, WCSessionDelegate {
     static let shared = WatchLink()
 
@@ -18,8 +27,10 @@ final class WatchLink: NSObject, WCSessionDelegate {
         }
     }
 
-    /// Sent twice on purpose: the message is immediate but is lost if we get suspended,
-    /// the queue survives. The iPhone ignores the second copy.
+    /// Sent twice on purpose: the message can wake the iPhone app and is confirmed,
+    /// the queue survives if we get suspended. The iPhone ignores the second copy.
+    /// Returns only after the delivery (at most 10 seconds): a report still on its way
+    /// when the app is suspended stays on the watch until the next wake.
     func send(_ night: NightResult) async {
         guard WCSession.isSupported() else {
             Diary.add("collegamento con l'iPhone non permesso qui")
@@ -36,8 +47,22 @@ final class WatchLink: NSObject, WCSessionDelegate {
             Report.diary: Diary.recent,
         ]
         if let onset = night.onset { payload[Report.onset] = onset.timeIntervalSince1970 }
-        session.transferUserInfo(payload)
-        session.sendMessage(payload, replyHandler: nil, errorHandler: { _ in })
+        let start = Date.now
+        let confirmation = Confirmation()
+        let transfer = session.transferUserInfo(payload)
+        session.sendMessage(payload, replyHandler: { _ in confirmation.confirm() }, errorHandler: { _ in })
+        while !confirmation.isReceived && transfer.isTransferring
+            && Date.now.timeIntervalSince(start) < 10 && !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        let seconds = String(format: "%.1f", Date.now.timeIntervalSince(start))
+        if confirmation.isReceived {
+            Diary.add("risposta CONSEGNATA all'iPhone in \(seconds) s")
+        } else if !transfer.isTransferring {
+            Diary.add("risposta partita verso l'iPhone in \(seconds) s")
+        } else {
+            Diary.add("risposta NON ancora consegnata dopo \(seconds) s, resta in coda")
+        }
     }
 
     private func received(_ payload: [String: Any]) {
