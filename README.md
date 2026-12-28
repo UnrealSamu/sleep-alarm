@@ -2,7 +2,7 @@
 
 Il Watch registra il movimento del polso, stima quando ti sei addormentato e lo dice all'iPhone, che imposta la sveglia 8 h 30 dopo.
 
-**Stato: in prova.** Rilevamento, invio all'iPhone bloccato e sveglia funzionano. I risvegli automatici chiesti a watchOS invece si fermano dopo il primo: questa versione prova altre due strade, la chiamata dall'iPhone (che resta attivo con un audio muto) e l'aggiornamento dell'icona sul quadrante. Il Diario sul Watch segna quale funziona.
+**Stato: in prova.** Di notte un'automazione di Comandi Rapidi (azione *Cerca la sveglia*, per esempio alle 4:00 e alle 6:00, con *Esegui subito*) avvia l'app iPhone in background. L'app chiama il Watch ogni 15 minuti, riceve l'ora di addormentamento e imposta la sveglia. Il Diario e il Registro mostrano ogni passaggio.
 
 **Durante le prove tieni la tua sveglia normale nell'app Orologio.** Il prototipo non ha una sveglia di sicurezza sua.
 

@@ -37,9 +37,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         ]
         if let onset = night.onset { payload[Report.onset] = onset.timeIntervalSince1970 }
         session.transferUserInfo(payload)
-        if night.onset != nil {
-            session.sendMessage(payload, replyHandler: nil, errorHandler: { _ in })
-        }
+        session.sendMessage(payload, replyHandler: nil, errorHandler: { _ in })
     }
 
     private func received(_ payload: [String: Any]) {

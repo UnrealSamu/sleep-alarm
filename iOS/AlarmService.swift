@@ -37,6 +37,16 @@ final class AlarmService {
     var isManual: Bool { data.night?.manual ?? false }
     var lastSync: Date? { data.lastSync }
     var log: [String] { data.log }
+
+    /// The alarm is set and the onset can no longer be rejected: the detector
+    /// looks for a long awake period up to 110 minutes after it.
+    var isSettled: Bool {
+        guard let alarmDate, alarmDate > .now else { return false }
+        if isManual { return true }
+        guard let onset else { return false }
+        return Date.now.timeIntervalSince(onset) > 2 * 3600
+    }
+
     var watchDiary: [String] { data.watchDiary?.components(separatedBy: "\n") ?? [] }
 
     /// Everything needed to understand a night, ready to be pasted.

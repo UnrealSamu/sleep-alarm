@@ -2,13 +2,15 @@ import AVFoundation
 import UIKit
 import WatchConnectivity
 
-/// Keeps the iPhone app running with silent audio and calls the Watch every
-/// 15 minutes: a transfer from the iPhone wakes the Watch app in the background.
+/// Started at night by the Shortcuts automation. Calls the Watch every 15 minutes
+/// (a transfer from the iPhone wakes the Watch app in the background) and keeps the
+/// iPhone app running with silent audio until the alarm is settled.
 @MainActor
 final class PhonePulse {
     private let service: AlarmService
     private var player: AVAudioPlayer?
     private var timer: Timer?
+    private var startedAt: Date?
     private var observers: [NSObjectProtocol] = []
 
     init(service: AlarmService) {
@@ -16,10 +18,46 @@ final class PhonePulse {
         observe(AVAudioSession.interruptionNotification)
         observe(AVAudioSession.mediaServicesWereResetNotification)
         observe(UIApplication.didBecomeActiveNotification)
+    }
+
+    /// Returns after the first answer of the Watch, or after 20 seconds: without the
+    /// silent audio iOS suspends the app as soon as the automation ends.
+    func start() async {
+        let state = UIApplication.shared.isProtectedDataAvailable ? "sbloccato" : "bloccato"
+        service.note("AVVIO AUTOMATICO, iPhone \(state)")
+        guard service.enabled else {
+            service.note("la sveglia automatica è spenta")
+            return
+        }
+        if service.isSettled {
+            service.note("la sveglia è già a posto")
+            return
+        }
+        startedAt = .now
         keepAlive()
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.beat() }
         }
+        // The link is still coming up when the app has just been launched.
+        for _ in 0..<50 where WCSession.default.activationState != .activated {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        let before = service.lastSync
+        beat()
+        for _ in 0..<40 where service.lastSync == before {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    private func stop(_ reason: String) {
+        timer?.invalidate()
+        timer = nil
+        startedAt = nil
+        player?.stop()
+        player = nil
+        try? AVAudioSession.sharedInstance().setActive(false)
+        service.note("fine delle chiamate: \(reason)")
     }
 
     private func observe(_ name: Notification.Name) {
@@ -29,8 +67,12 @@ final class PhonePulse {
     }
 
     private func beat() {
+        guard let startedAt else { return }
+        if !service.enabled { return stop("sveglia automatica spenta") }
+        if service.isSettled { return stop("sveglia a posto") }
+        if let alarm = service.alarmDate, alarm > startedAt, alarm <= .now { return stop("la sveglia è suonata") }
+        if Date.now.timeIntervalSince(startedAt) > 10 * 3600 { return stop("passate 10 ore") }
         keepAlive()
-        guard service.enabled else { return }
         let session = WCSession.default
         guard session.activationState == .activated else {
             service.note("chiamata al Watch non riuscita: collegamento spento")
@@ -49,11 +91,7 @@ final class PhonePulse {
 
     /// Mixed with other audio, so it never stops music or videos.
     private func keepAlive() {
-        guard service.enabled else {
-            player?.stop()
-            return
-        }
-        if player?.isPlaying == true { return }
+        guard startedAt != nil, player?.isPlaying != true else { return }
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
             try AVAudioSession.sharedInstance().setActive(true)
