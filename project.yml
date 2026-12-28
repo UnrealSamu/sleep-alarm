@@ -64,4 +64,4 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: it.sleepalarm.app.watchkitapp.complication
+        PRODUCT_BUNDLE_IDENTIFIER: it.sleepalarm.app.watchkitapp.widgets
