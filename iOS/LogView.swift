@@ -1,4 +1,5 @@
 import Charts
+import SleepCore
 import SwiftUI
 
 /// One line of a diary, split into its parts. The stored text stays as it is.
@@ -142,6 +143,11 @@ struct HeartView: View {
             if let problem = heart.problem {
                 Text(problem)
             } else {
+                if let night = heart.nights.first(where: { $0.id == heart.current }) {
+                    analysis(night)
+                } else {
+                    Section { Text("L'analisi compare dopo la sveglia.").foregroundStyle(.secondary) }
+                }
                 Section("Battiti al minuto") {
                     Chart {
                         ForEach(heart.points) { point in
@@ -165,8 +171,33 @@ struct HeartView: View {
                     ForEach(heart.slots) { slot in LabeledContent(slot.name, value: slot.value) }
                 }
             }
+            if !heart.nights.isEmpty {
+                Section {
+                    ForEach(heart.nights) { night in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(night.id)  \(heart.verdict(night))").font(.subheadline)
+                            Text(heart.comparison(night)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Notti a confronto")
+                } footer: {
+                    Text(heart.conclusion)
+                }
+            }
         }
         .navigationTitle("Battito")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func analysis(_ night: HeartNight) -> some View {
+        Section {
+            Text(heart.verdict(night)).font(.headline)
+            Text(heart.comparison(night)).font(.subheadline).foregroundStyle(.secondary)
+        } header: {
+            Text("Il battito avrebbe aiutato?")
+        } footer: {
+            Text("Confronto con l'orario di Apple, che è anche lui una stima: conta il risultato su più notti.")
+        }
     }
 }
