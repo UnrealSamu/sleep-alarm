@@ -1,7 +1,5 @@
 import SwiftUI
 
-private let moon = Color(red: 1, green: 0.82, blue: 0.56)
-
 struct ContentView: View {
     @Bindable var service: AlarmService
     @Environment(\.scenePhase) private var scenePhase
@@ -20,7 +18,8 @@ struct ContentView: View {
                         }
                         settings
                         if let onset = service.onset, let alarm = service.alarmDate,
-                           alarm <= context.date, context.date.timeIntervalSince(alarm) < 24 * 3600 {
+                           alarm <= context.date, !isMorning(alarm, context.date),
+                           context.date.timeIntervalSince(alarm) < 24 * 3600 {
                             lastNight(onset: onset, alarm: alarm)
                         }
                     }
@@ -32,6 +31,7 @@ struct ContentView: View {
                     colors: [Color(red: 0.18, green: 0.15, blue: 0.43), Color(red: 0.05, green: 0.05, blue: 0.16)],
                     startPoint: .top, endPoint: .bottom
                 )
+                .overlay { stars }
                 .ignoresSafeArea()
             }
             .navigationTitle("Sonno Pieno")
@@ -45,7 +45,7 @@ struct ContentView: View {
                 .accessibilityLabel("Dettagli e prove")
             }
         }
-        .tint(moon)
+        .tint(Color.moon)
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { service.refreshAuthorization() }
     }
@@ -54,29 +54,73 @@ struct ContentView: View {
 
     @ViewBuilder
     private func hero(now: Date) -> some View {
-        VStack(spacing: 8) {
-            if let alarm = service.alarmDate, alarm > now {
-                Image(systemName: "alarm.fill").font(.largeTitle).foregroundStyle(moon)
-                Text(time(alarm)).font(.system(size: 76, weight: .semibold, design: .rounded))
-                Text("Suona tra \(duration(minutes: Int(alarm.timeIntervalSince(now) / 60)))")
-                if let onset = service.onset {
-                    Text("Ti sei addormentato alle \(time(onset))").foregroundStyle(.secondary)
-                }
-            } else if service.enabled {
-                Image(systemName: "moon.stars.fill").font(.largeTitle).foregroundStyle(moon)
-                Text(duration(minutes: service.minutes))
-                    .font(.system(size: 60, weight: .semibold, design: .rounded))
-                Text("di sonno, poi la sveglia")
-                Text("L'orario compare qui quando ti addormenti").font(.footnote).foregroundStyle(.secondary)
-            } else {
-                Image(systemName: "moon.zzz").font(.largeTitle).foregroundStyle(.secondary)
-                Text("Spenta").font(.system(size: 60, weight: .semibold, design: .rounded))
-                Text("Stanotte non suonerà").foregroundStyle(.secondary)
+        if let alarm = service.alarmDate, alarm > now {
+            let onset = service.onset ?? alarm.addingTimeInterval(-Double(service.minutes) * 60)
+            scene(MoonView.phase(onset: onset, alarm: alarm, now: now),
+                  "Ancora \(sleepText(minutes: minutesLeft(until: alarm, from: now)))",
+                  "Puoi dormire tranquillo.")
+            times(onset: onset, alarm: alarm)
+        } else if let onset = service.onset, let alarm = service.alarmDate,
+                  onset < alarm, isMorning(alarm, now) {
+            scene(1, "Buongiorno",
+                  "Le tue \(sleepText(minutes: Int((alarm.timeIntervalSince(onset) / 60).rounded()))) sono complete.")
+            times(onset: onset, alarm: alarm)
+        } else if service.enabled {
+            scene(MoonView.evening, "\(sleepText(minutes: service.minutes)) di sonno",
+                  "Addormentati quando vuoi,\nla sveglia si regola da sola.")
+        } else {
+            scene(0, "Spenta", "Stanotte non suonerà.")
+        }
+    }
+
+    private var stars: some View {
+        Canvas { context, size in
+            let places: [(x: Double, y: Double, radius: Double)] = [
+                (0.12, 0.17, 1.4), (0.24, 0.29, 1), (0.85, 0.16, 1.2),
+                (0.90, 0.32, 1.5), (0.09, 0.40, 1.1), (0.76, 0.39, 1),
+            ]
+            for star in places {
+                let dot = CGRect(x: star.x * size.width, y: star.y * size.height,
+                                 width: star.radius * 2, height: star.radius * 2)
+                context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.6)))
             }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func scene(_ phase: Double, _ title: String, _ text: String) -> some View {
+        VStack(spacing: 8) {
+            MoonView(phase: phase).frame(width: 150).padding(.bottom, 20)
+            Text(title)
+                .font(.system(size: 38, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(text).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 32)
+        .padding(.vertical, 24)
+    }
+
+    private func times(onset: Date, alarm: Date) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(time(onset)).font(.system(.title, design: .rounded, weight: .bold))
+                Text("addormentato").font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing) {
+                Text(time(alarm)).font(.system(.title, design: .rounded, weight: .bold)).foregroundStyle(Color.moon)
+                Text("sveglia").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+    }
+
+    /// For 4 hours after the alarm; then the screen is ready for the next night.
+    private func isMorning(_ alarm: Date, _ now: Date) -> Bool {
+        alarm <= now && now.timeIntervalSince(alarm) < 4 * 3600
     }
 
     private var settings: some View {
@@ -84,7 +128,7 @@ struct ContentView: View {
             Toggle("Sveglia automatica", isOn: $service.enabled)
             Divider()
             Stepper(value: $service.minutes, in: 240...720, step: 15) {
-                LabeledContent("Quanto dormire", value: duration(minutes: service.minutes))
+                LabeledContent("Quanto dormire", value: sleepText(minutes: service.minutes))
             }
         }
         .card()
@@ -101,7 +145,7 @@ struct ContentView: View {
 
     private func warningCard(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(moon)
+            .foregroundStyle(Color.moon)
             .frame(maxWidth: .infinity, alignment: .leading)
             .card()
     }
@@ -116,12 +160,6 @@ struct ContentView: View {
 
     private func time(_ date: Date) -> String {
         date.formatted(date: .omitted, time: .shortened)
-    }
-
-    private func duration(minutes: Int) -> String {
-        let hours = minutes / 60, rest = minutes % 60
-        if hours == 0 { return "\(rest) min" }
-        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
     }
 }
 

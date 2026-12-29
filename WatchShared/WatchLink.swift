@@ -50,7 +50,11 @@ final class WatchLink: NSObject, WCSessionDelegate {
         let start = Date.now
         let confirmation = Confirmation()
         let transfer = session.transferUserInfo(payload)
-        session.sendMessage(payload, replyHandler: { _ in confirmation.confirm() }, errorHandler: { _ in })
+        session.sendMessage(payload, replyHandler: { reply in
+            if let alarm = reply[Report.alarm] as? Double { Store.defaults.set(alarm, forKey: Report.alarm) }
+            if let minutes = reply[Report.minutes] as? Int { Store.defaults.set(minutes, forKey: Report.minutes) }
+            confirmation.confirm()
+        }, errorHandler: { _ in })
         while !confirmation.isReceived && transfer.isTransferring
             && Date.now.timeIntervalSince(start) < 10 && !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(100))

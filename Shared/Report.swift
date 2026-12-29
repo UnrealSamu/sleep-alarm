@@ -9,4 +9,8 @@ enum Report {
     static let poke = "poke"
     /// iPhone to Watch: the test mode is on until this time (0 when off).
     static let testUntil = "testUntil"
+    /// iPhone to Watch, with the confirmation of a report: when the alarm rings
+    /// (0 when there is none) and how long to sleep. Only to be shown.
+    static let alarm = "alarm"
+    static let minutes = "minutes"
 }

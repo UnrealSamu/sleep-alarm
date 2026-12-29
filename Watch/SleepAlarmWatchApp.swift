@@ -165,17 +165,53 @@ struct WatchView: View {
                     "Metti Sonno Pieno sul quadrante, altrimenti la sveglia non funziona.")
         } else if checking {
             ProgressView("Controllo…")
-        } else if let onset {
-            message("moon.zzz.fill", Diary.time(onset), "Ti sei addormentato a quest'ora.")
         } else {
-            message("moon.stars.fill", "Tutto pronto", "Puoi chiudere l'app e dormire.")
+            TimelineView(.everyMinute) { context in
+                VStack(spacing: 6) { night(now: context.date) }
+            }
         }
+    }
+
+    /// The time of the alarm comes from the iPhone with its latest confirmation.
+    @ViewBuilder
+    private func night(now: Date) -> some View {
+        let alarm = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.alarm))
+        let minutes = Store.defaults.integer(forKey: Report.minutes)
+        if let onset, alarm > now {
+            scene(MoonView.phase(onset: onset, alarm: alarm, now: now),
+                  "Ancora \(sleepText(minutes: minutesLeft(until: alarm, from: now)))")
+            HStack {
+                Text(Diary.time(onset))
+                Spacer()
+                Text(Diary.time(alarm)).foregroundStyle(Color.moon)
+            }
+            .font(.headline)
+        } else if let onset, alarm < onset {
+            scene(MoonView.evening, Diary.time(onset))
+            Text("Ti sei addormentato a quest'ora.").font(.footnote).foregroundStyle(.secondary)
+        } else if onset != nil, now.timeIntervalSince(alarm) < 4 * 3600 {
+            scene(1, "Buongiorno")
+        } else {
+            scene(MoonView.evening, minutes > 0 ? "\(sleepText(minutes: minutes)) di sonno" : "Tutto pronto")
+            Text("Puoi chiudere l'app e dormire.").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func scene(_ phase: Double, _ title: String) -> some View {
+        VStack(spacing: 6) {
+            MoonView(phase: phase).frame(width: 64)
+            Text(title)
+                .font(.system(.title3, design: .rounded, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func message(_ icon: String, _ title: String, _ text: String) -> some View {
         VStack(spacing: 4) {
             Image(systemName: icon).font(.title2)
-                .foregroundStyle(Color(red: 1, green: 0.82, blue: 0.56))
+                .foregroundStyle(Color.moon)
             Text(title).font(.title3.bold())
             Text(text).font(.footnote).foregroundStyle(.secondary)
         }

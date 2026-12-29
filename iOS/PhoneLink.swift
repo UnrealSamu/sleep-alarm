@@ -44,7 +44,14 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         _ session: WCSession, didReceiveMessage message: [String: Any],
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
-        handle(message, via: "messaggio") { replyHandler([:]) }
+        handle(message, via: "messaggio") {
+            Task { @MainActor in
+                replyHandler([
+                    Report.alarm: self.service.alarmDate?.timeIntervalSince1970 ?? 0,
+                    Report.minutes: self.service.minutes,
+                ])
+            }
+        }
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
