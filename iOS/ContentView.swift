@@ -178,27 +178,27 @@ private struct DetailsView: View {
                 LabeledContent("Permesso sveglie", value: service.authorization)
             }
             Section {
-                Button("Chiama il Watch adesso") { AppCore.shared.pulse.call() }
+                Button("Chiama il Watch") { AppCore.shared.pulse.call() }
                 Button("Sveglia di prova tra 2 minuti") { service.testAlarm() }
                 Toggle("Notifiche di prova", isOn: $service.testMode)
             } header: {
                 Text("Prove")
             } footer: {
-                Text("Una notifica a ogni passaggio tra iPhone e Watch. Si spegne da sola dopo 2 ore.")
+                Text("Le notifiche segnalano ogni passaggio tra iPhone e Watch e si spengono dopo 2 ore.")
             }
             Section("Registro") {
                 Button(copied ? "Copiato" : "Copia tutto") {
                     UIPasteboard.general.string = service.fullReport + heart.report
                     copied = true
                 }
-                lines("Watch", service.watchDiary)
-                lines("iPhone", service.log)
-                if heart.enabled { lines("Battito", heart.lines) }
+                NavigationLink("Watch") { LogView(title: "Watch", lines: service.watchDiary) }
+                NavigationLink("iPhone") { LogView(title: "iPhone", lines: service.log) }
+                if heart.enabled { NavigationLink("Battito") { HeartView(heart: heart) } }
             }
             Section {
                 Toggle("Raccogli il battito", isOn: $heart.enabled)
             } footer: {
-                Text("Solo per fare prove: legge da Salute le misure già fatte dal Watch. La sveglia non le usa.")
+                Text("Dati letti da Salute, solo per analisi. La sveglia non li usa.")
             }
             Section {
                 Button("Cancella le sveglie dell'app", role: .destructive) { service.cancelAll() }
@@ -208,15 +208,6 @@ private struct DetailsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: heart.enabled) {
             await heart.refresh(onset: service.onset, alarm: service.alarmDate)
-        }
-    }
-
-    private func lines(_ title: String, _ lines: [String]) -> some View {
-        NavigationLink(title) {
-            List(lines.indices, id: \.self) { i in
-                Text(lines[i]).font(.caption.monospaced())
-            }
-            .navigationTitle(title)
         }
     }
 }
