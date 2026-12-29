@@ -1,3 +1,4 @@
+import CoreMotion
 import SwiftUI
 import WatchKit
 import WidgetKit
@@ -36,13 +37,21 @@ enum Refresh {
 /// One complete check: read the movement, look for the onset, tell the iPhone.
 enum Check {
     @discardableResult
-    static func run(source: String, limit: TimeInterval) async -> String {
+    static func run(source: String, limit: TimeInterval) async -> NightResult {
         var night = await NightMonitor.shared.run(source: source, limit: limit)
-        let short = night.detail
         night.detail += " | \(await conditions())"
         Diary.add(night.detail)
         await WatchLink.shared.send(night)
-        return short
+        return night
+    }
+
+    /// How many of our icons are on the watch face; nil when watchOS does not tell.
+    static func iconCount() async -> Int? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Int?, Never>) in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                continuation.resume(returning: (try? result.get())?.count)
+            }
+        }
     }
 
     /// The conditions that can keep watchOS from waking the app.
@@ -51,11 +60,7 @@ enum Check {
         let device = WKInterfaceDevice.current()
         device.isBatteryMonitoringEnabled = true
         let charging = device.batteryState == .charging || device.batteryState == .full
-        let complications = await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
-            WidgetCenter.shared.getCurrentConfigurations { result in
-                continuation.resume(returning: (try? result.get()).map { "\($0.count)" } ?? "?")
-            }
-        }
+        let complications = await iconCount().map { "\($0)" } ?? "?"
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled ? "sì" : "no"
         return "risvegli watchOS \(Store.Counter.system.value), iPhone \(Store.Counter.phone.value), "
             + "icona \(Store.Counter.icon.value), "
@@ -127,14 +132,60 @@ struct SleepAlarmWatchApp: App {
 }
 
 struct WatchView: View {
-    @State private var status = "Avvio…"
+    @State private var onset: Date?
+    @State private var checking = true
+    @State private var iconMissing = false
     @State private var diary = ""
     @Environment(\.scenePhase) private var scenePhase
 
+    private var motionDenied: Bool { CMSensorRecorder.authorizationStatus() == .denied }
+
     var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 10) {
+                    status
+                    NavigationLink("Dettagli") { details }
+                }
+            }
+            .navigationTitle("Sonno Pieno")
+        }
+        .task { await refresh() }
+        // Coming back to the app only shows what happened, without starting a check.
+        .onChange(of: scenePhase) { reloadDiary() }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if motionDenied {
+            message("exclamationmark.triangle.fill", "Permesso mancante",
+                    "Consenti Movimento e fitness nelle Impostazioni.")
+        } else if iconMissing {
+            message("exclamationmark.triangle.fill", "Manca l'icona",
+                    "Metti Sonno Pieno sul quadrante, altrimenti la sveglia non funziona.")
+        } else if checking {
+            ProgressView("Controllo…")
+        } else if let onset {
+            message("moon.zzz.fill", Diary.time(onset), "Ti sei addormentato a quest'ora.")
+        } else {
+            message("moon.stars.fill", "Tutto pronto", "Puoi chiudere l'app e dormire.")
+        }
+    }
+
+    private func message(_ icon: String, _ title: String, _ text: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.title2)
+                .foregroundStyle(Color(red: 1, green: 0.82, blue: 0.56))
+            Text(title).font(.title3.bold())
+            Text(text).font(.footnote).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var details: some View {
         ScrollView {
             VStack(spacing: 8) {
-                Text(status).font(.footnote)
                 Button("Controlla ora") { Task { await refresh() } }
                 Text("Risvegli da soli").font(.footnote.bold())
                 counter("watchOS", .system)
@@ -146,9 +197,7 @@ struct WatchView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .task { await refresh() }
-        // Coming back to the app only shows what happened, without starting a check.
-        .onChange(of: scenePhase) { reloadDiary() }
+        .navigationTitle("Dettagli")
     }
 
     private func counter(_ name: String, _ counter: Store.Counter) -> some View {
@@ -165,7 +214,10 @@ struct WatchView: View {
     private func refresh() async {
         Store.defaults.set(Date.now, forKey: Store.appOpenedKey)
         Refresh.scheduleIfNeeded()
-        status = await Check.run(source: "app aperta", limit: 120)
+        checking = true
+        onset = await Check.run(source: "app aperta", limit: 120).onset
+        iconMissing = await Check.iconCount() == 0
+        checking = false
         // Starts the icon's own cycle of updates.
         Store.defaults.set(Date.now, forKey: Store.appOpenedKey)
         WidgetCenter.shared.reloadAllTimelines()

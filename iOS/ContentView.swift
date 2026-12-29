@@ -1,61 +1,166 @@
 import SwiftUI
 
+private let moon = Color(red: 1, green: 0.82, blue: 0.56)
+
 struct ContentView: View {
     @Bindable var service: AlarmService
-    @State private var manualDate = Date.now.addingTimeInterval(8 * 3600)
-    @State private var copied = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Stanotte") {
-                    row("Addormentamento stimato", service.onset.map(format) ?? "—")
-                    row("Sveglia", service.alarmDate.map(format) ?? "non impostata")
-                    if let date = service.alarmDate, date > .now {
-                        HStack {
-                            Text("Tempo rimanente")
-                            Spacer()
-                            Text(date, style: .timer).monospacedDigit()
+            ScrollView {
+                // Redrawn every minute: what is shown depends on the time.
+                TimelineView(.everyMinute) { context in
+                    VStack(spacing: 16) {
+                        hero(now: context.date)
+                        if let warning = warning(now: context.date) { warningCard(warning) }
+                        if !service.isAuthorized {
+                            Button("Consenti le sveglie") { service.requestAuthorization() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        settings
+                        if let onset = service.onset, let alarm = service.alarmDate,
+                           alarm <= context.date, context.date.timeIntervalSince(alarm) < 24 * 3600 {
+                            lastNight(onset: onset, alarm: alarm)
                         }
                     }
-                    if service.isManual { Text("Sveglia manuale: l'automatismo non la modifica") }
-                    row("Ultimo segnale dal Watch", service.lastSync.map(format) ?? "mai")
-                }
-                Section("Impostazioni") {
-                    Toggle("Sveglia automatica", isOn: $service.enabled)
-                    Stepper("Durata: \(service.minutes / 60) h \(service.minutes % 60) min",
-                            value: $service.minutes, in: 240...720, step: 15)
-                    row("Permesso sveglie", service.authorization)
-                    Button("Chiedi il permesso") { service.requestAuthorization() }
-                }
-                Section("Sveglia manuale") {
-                    DatePicker("Orario", selection: $manualDate, in: Date.now...)
-                    Button("Imposta") { service.setManual(manualDate) }
-                }
-                Section {
-                    Toggle("Modalità di prova", isOn: $service.testMode)
-                    Button("Chiama il Watch adesso") { AppCore.shared.pulse.call() }
-                } footer: {
-                    Text("Una notifica a ogni passaggio tra iPhone e Watch. Si spegne da sola dopo 2 ore.")
-                }
-                Section("Prove") {
-                    Button("Sveglia di prova tra 2 minuti") { service.testAlarm() }
-                    Button("Cancella le sveglie dell'app", role: .destructive) { service.cancelAll() }
-                    Button(copied ? "Copiato" : "Copia diario e registro") {
-                        UIPasteboard.general.string = service.fullReport
-                        copied = true
-                    }
-                    lines("Diario del Watch", service.watchDiary)
-                    lines("Registro", service.log)
+                    .padding()
                 }
             }
-            .navigationTitle("Sleep Alarm")
-            .onChange(of: scenePhase) {
-                service.refreshAuthorization()
-                copied = false
+            .background {
+                LinearGradient(
+                    colors: [Color(red: 0.18, green: 0.15, blue: 0.43), Color(red: 0.05, green: 0.05, blue: 0.16)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            }
+            .navigationTitle("Sonno Pieno")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                NavigationLink {
+                    DetailsView(service: service)
+                } label: {
+                    Image(systemName: "wrench.and.screwdriver")
+                }
+                .accessibilityLabel("Dettagli e prove")
             }
         }
+        .tint(moon)
+        .preferredColorScheme(.dark)
+        .onChange(of: scenePhase) { service.refreshAuthorization() }
+    }
+
+    // MARK: - Pieces
+
+    @ViewBuilder
+    private func hero(now: Date) -> some View {
+        VStack(spacing: 8) {
+            if let alarm = service.alarmDate, alarm > now {
+                Image(systemName: "alarm.fill").font(.largeTitle).foregroundStyle(moon)
+                Text(time(alarm)).font(.system(size: 76, weight: .semibold, design: .rounded))
+                Text("Suona tra \(duration(minutes: Int(alarm.timeIntervalSince(now) / 60)))")
+                if let onset = service.onset {
+                    Text("Ti sei addormentato alle \(time(onset))").foregroundStyle(.secondary)
+                }
+            } else if service.enabled {
+                Image(systemName: "moon.stars.fill").font(.largeTitle).foregroundStyle(moon)
+                Text(duration(minutes: service.minutes))
+                    .font(.system(size: 60, weight: .semibold, design: .rounded))
+                Text("di sonno, poi la sveglia")
+                Text("L'orario compare qui quando ti addormenti").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Image(systemName: "moon.zzz").font(.largeTitle).foregroundStyle(.secondary)
+                Text("Spenta").font(.system(size: 60, weight: .semibold, design: .rounded))
+                Text("Stanotte non suonerà").foregroundStyle(.secondary)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
+    }
+
+    private var settings: some View {
+        VStack(spacing: 16) {
+            Toggle("Sveglia automatica", isOn: $service.enabled)
+            Divider()
+            Stepper(value: $service.minutes, in: 240...720, step: 15) {
+                LabeledContent("Quanto dormire", value: duration(minutes: service.minutes))
+            }
+        }
+        .card()
+    }
+
+    private func lastNight(onset: Date, alarm: Date) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Ultima notte").font(.headline)
+            LabeledContent("Addormentato", value: time(onset))
+            LabeledContent("Sveglia", value: time(alarm))
+        }
+        .card()
+    }
+
+    private func warningCard(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .foregroundStyle(moon)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+    }
+
+    private func warning(now: Date) -> String? {
+        guard service.enabled else { return nil }
+        guard let last = service.lastSync else { return "Apri l'app sul Watch per iniziare." }
+        guard now.timeIntervalSince(last) > 30 * 3600 else { return nil }
+        return "Il Watch non risponde da più di un giorno. Controlla che l'icona sia sul quadrante "
+            + "e che le automazioni siano attive."
+    }
+
+    private func time(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
+    private func duration(minutes: Int) -> String {
+        let hours = minutes / 60, rest = minutes % 60
+        if hours == 0 { return "\(rest) min" }
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    }
+}
+
+/// Only needed when something does not work.
+private struct DetailsView: View {
+    @Bindable var service: AlarmService
+    @State private var copied = false
+
+    var body: some View {
+        Form {
+            Section("Stato") {
+                LabeledContent("Ultimo segnale dal Watch", value: service.lastSync.map {
+                    $0.formatted(date: .abbreviated, time: .shortened)
+                } ?? "mai")
+                LabeledContent("Permesso sveglie", value: service.authorization)
+            }
+            Section {
+                Button("Chiama il Watch adesso") { AppCore.shared.pulse.call() }
+                Button("Sveglia di prova tra 2 minuti") { service.testAlarm() }
+                Toggle("Notifiche di prova", isOn: $service.testMode)
+            } header: {
+                Text("Prove")
+            } footer: {
+                Text("Una notifica a ogni passaggio tra iPhone e Watch. Si spegne da sola dopo 2 ore.")
+            }
+            Section("Registro") {
+                Button(copied ? "Copiato" : "Copia tutto") {
+                    UIPasteboard.general.string = service.fullReport
+                    copied = true
+                }
+                lines("Watch", service.watchDiary)
+                lines("iPhone", service.log)
+            }
+            Section {
+                Button("Cancella le sveglie dell'app", role: .destructive) { service.cancelAll() }
+            }
+        }
+        .navigationTitle("Dettagli e prove")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func lines(_ title: String, _ lines: [String]) -> some View {
@@ -64,15 +169,12 @@ struct ContentView: View {
                 Text(lines[i]).font(.caption.monospaced())
             }
             .navigationTitle(title)
-            .toolbar { ShareLink(item: service.fullReport) }
         }
     }
+}
 
-    private func format(_ date: Date) -> String {
-        date.formatted(date: .abbreviated, time: .shortened)
-    }
-
-    private func row(_ title: String, _ value: String) -> some View {
-        LabeledContent(title, value: value)
+private extension View {
+    func card() -> some View {
+        padding().background(.white.opacity(0.08), in: .rect(cornerRadius: 20))
     }
 }

@@ -1,4 +1,4 @@
-# Sleep Alarm (prototipo di prova)
+# Sonno Pieno (prototipo di prova)
 
 Il Watch registra il movimento del polso, stima quando ti sei addormentato e lo dice all'iPhone, che imposta la sveglia 8 h 30 dopo.
 
@@ -26,7 +26,7 @@ Il Watch registra il movimento del polso, stima quando ti sei addormentato e lo 
 | # | Prova | Superata se |
 |---|---|---|
 | 1 | L'app compare sul Watch (app Watch dell'iPhone, sezione app disponibili) | Si apre sul Watch |
-| 2 | iPhone: *Chiedi il permesso*, poi *Sveglia di prova*, blocca il telefono | Suona; nota se su iPhone, Watch o entrambi |
+| 2 | iPhone: *Consenti le sveglie*, poi *Sveglia di prova* (in Dettagli e prove), blocca il telefono | Suona; nota se su iPhone, Watch o entrambi |
 | 3 | Watch: apri l'app, consenti il movimento, metti la complicazione sul quadrante (anche su quello della modalità Sonno) | Nel Registro dell'iPhone compaiono righe "Watch:" |
 | 4 | Una notte intera, app chiuse senza scorrerle via, iPhone bloccato | Nel Registro ci sono righe "sfondo" durante la notte e "sveglia impostata" |
 | 5 | Al mattino confronta l'orario stimato con Salute > Sonno | Differenza accettabile per te |

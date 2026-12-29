@@ -9,7 +9,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.5"
+    MARKETING_VERSION: "0.6"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   SleepAlarm:
@@ -20,7 +20,7 @@ targets:
     info:
       path: Generated/iOS-Info.plist
       properties:
-        CFBundleDisplayName: Sleep Alarm
+        CFBundleDisplayName: Sonno Pieno
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -29,6 +29,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: it.sleepalarm.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: SleepCore
       - target: SleepAlarmWatch
@@ -39,7 +40,7 @@ targets:
     info:
       path: Generated/Watch-Info.plist
       properties:
-        CFBundleDisplayName: Sleep Alarm
+        CFBundleDisplayName: Sonno Pieno
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
@@ -48,6 +49,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: it.sleepalarm.app.watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: SleepCore
       - target: SleepAlarmComplication
@@ -58,7 +60,7 @@ targets:
     info:
       path: Generated/Complication-Info.plist
       properties:
-        CFBundleDisplayName: Sleep Alarm
+        CFBundleDisplayName: Sonno Pieno
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSMotionUsageDescription: Il movimento del polso serve a capire quando ti addormenti.

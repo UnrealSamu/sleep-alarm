@@ -33,6 +33,7 @@ final class AlarmService {
     private let planner = AlarmPlanner()
 
     var authorization = "non richiesta"
+    var isAuthorized: Bool { authorization == "concessa" }
     var onset: Date? { data.onset }
     var alarmDate: Date? { data.night?.alarmDate }
     var isManual: Bool { data.night?.manual ?? false }
@@ -94,7 +95,7 @@ final class AlarmService {
                     note("modalità di prova attiva per 2 ore")
                 } else {
                     data.testUntil = nil
-                    note("notifiche non permesse: attivale in Impostazioni > Sleep Alarm")
+                    note("notifiche non permesse: attivale in Impostazioni > Sonno Pieno")
                 }
             }
         }
@@ -129,7 +130,7 @@ final class AlarmService {
     func refreshAuthorization() {
         switch AlarmManager.shared.authorizationState {
         case .authorized: authorization = "concessa"
-        case .denied: authorization = "negata (Impostazioni > Sleep Alarm)"
+        case .denied: authorization = "negata (Impostazioni > Sonno Pieno)"
         case .notDetermined: authorization = "non richiesta"
         @unknown default: authorization = "sconosciuta"
         }
@@ -146,17 +147,6 @@ final class AlarmService {
             guard let onset else { return }
             service.data.onset = onset
             await service.apply(onset: onset)
-        }
-    }
-
-    func setManual(_ date: Date) {
-        enqueue { service in
-            guard date > .now else {
-                service.note("sveglia manuale nel passato, ignorata")
-                return
-            }
-            let night = service.planner.nightKey(for: date.addingTimeInterval(-6 * 3600))
-            await service.schedule(date, night: night, manual: true)
         }
     }
 
@@ -212,7 +202,7 @@ final class AlarmService {
             onset: onset, duration: Double(data.minutes) * 60, state: data.night, now: .now)
         switch decision {
         case .schedule(let date):
-            await schedule(date, night: planner.nightKey(for: onset), manual: false)
+            await schedule(date, night: planner.nightKey(for: onset))
         case .keep:
             break
         case .tooLate(let target):
@@ -223,14 +213,14 @@ final class AlarmService {
     }
 
     /// New alarm first, old one cancelled only after success.
-    private func schedule(_ date: Date, night: String, manual: Bool) async {
+    private func schedule(_ date: Date, night: String) async {
         do {
             let id = try await create(at: date, title: "Sveglia")
             let previous = data.alarmID
             data.alarmID = id
-            data.night = NightState(nightKey: night, alarmDate: date, manual: manual)
+            data.night = NightState(nightKey: night, alarmDate: date, manual: false)
             if let previous { try? AlarmManager.shared.cancel(id: previous) }
-            note("sveglia impostata alle \(date.formatted(date: .omitted, time: .shortened))\(manual ? " (manuale)" : "")")
+            note("sveglia impostata alle \(date.formatted(date: .omitted, time: .shortened))")
         } catch {
             note("ERRORE nel creare la sveglia: \(error.localizedDescription)")
         }
