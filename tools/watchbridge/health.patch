@@ -1,0 +1,62 @@
+diff --git a/vendor/isideload/isideload/src/dev/app_ids.rs b/vendor/isideload/isideload/src/dev/app_ids.rs
+index 2e0e640..75f8842 100644
+--- a/vendor/isideload/isideload/src/dev/app_ids.rs
++++ b/vendor/isideload/isideload/src/dev/app_ids.rs
+@@ -260,4 +260,23 @@ impl AppId {
+ 
+         Ok(())
+     }
++
++    /// Lets the App ID read the Health database.
++    pub async fn ensure_health_feature(
++        &mut self,
++        dev_session: &mut DeveloperSession,
++        team: &DeveloperTeam,
++    ) -> Result<(), Report> {
++        if !self.features.get_bool("HK421J6T7P").unwrap_or(false) {
++            let body = plist!(dict {
++                "HK421J6T7P": true,
++            });
++            self.features = dev_session
++                .update_app_id(team, self, body, None)
++                .await?
++                .features;
++        }
++
++        Ok(())
++    }
+ }
+diff --git a/vendor/isideload/isideload/src/sideload/sideloader.rs b/vendor/isideload/isideload/src/sideload/sideloader.rs
+index 1ad9d0b..2b90df5 100644
+--- a/vendor/isideload/isideload/src/sideload/sideloader.rs
++++ b/vendor/isideload/isideload/src/sideload/sideloader.rs
+@@ -186,6 +186,16 @@ impl Sideloader {
+                 Err(error) => return Err(error),
+             }
+ 
++            // Optional: without it the app still installs and just cannot read Health.
++            if app_id.identifier == main_app_id.identifier
++                && app_id
++                    .ensure_health_feature(&mut self.dev_session, &team)
++                    .await
++                    .is_err()
++            {
++                warn!("The main App ID did not accept HealthKit");
++            }
++
+             if !is_watch && increased_memory_limit {
+                 self.dev_session
+                     .add_increased_memory_limit(&team, app_id)
+diff --git a/vendor/isideload/isideload/src/sideload/sign.rs b/vendor/isideload/isideload/src/sideload/sign.rs
+index a8366d6..d61889e 100644
+--- a/vendor/isideload/isideload/src/sideload/sign.rs
++++ b/vendor/isideload/isideload/src/sideload/sign.rs
+@@ -41,6 +41,8 @@ where
+     }
+ 
+     let mut entitlements = profile.entitlements().clone();
++    // Only the basic Health access is used, not the clinical records.
++    entitlements.remove("com.apple.developer.healthkit.access");
+     if matches!(
+         special,
+         Some(SpecialApp::SideStoreLc) | Some(SpecialApp::LiveContainer)

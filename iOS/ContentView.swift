@@ -167,6 +167,7 @@ struct ContentView: View {
 private struct DetailsView: View {
     @Bindable var service: AlarmService
     @State private var copied = false
+    @State private var heart = HeartLog()
 
     var body: some View {
         Form {
@@ -187,11 +188,17 @@ private struct DetailsView: View {
             }
             Section("Registro") {
                 Button(copied ? "Copiato" : "Copia tutto") {
-                    UIPasteboard.general.string = service.fullReport
+                    UIPasteboard.general.string = service.fullReport + heart.report
                     copied = true
                 }
                 lines("Watch", service.watchDiary)
                 lines("iPhone", service.log)
+                if heart.enabled { lines("Battito", heart.lines) }
+            }
+            Section {
+                Toggle("Raccogli il battito", isOn: $heart.enabled)
+            } footer: {
+                Text("Solo per fare prove: legge da Salute le misure già fatte dal Watch. La sveglia non le usa.")
             }
             Section {
                 Button("Cancella le sveglie dell'app", role: .destructive) { service.cancelAll() }
@@ -199,6 +206,9 @@ private struct DetailsView: View {
         }
         .navigationTitle("Dettagli e prove")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: heart.enabled) {
+            await heart.refresh(onset: service.onset, alarm: service.alarmDate)
+        }
     }
 
     private func lines(_ title: String, _ lines: [String]) -> some View {

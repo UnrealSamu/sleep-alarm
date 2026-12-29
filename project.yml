@@ -9,7 +9,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.7"
+    MARKETING_VERSION: "0.8"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   SleepAlarm:
@@ -25,6 +25,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
+        NSHealthShareUsageDescription: Legge il battito misurato di notte dal Watch, solo per capire se può servire.
         NSAlarmKitUsageDescription: Imposta la sveglia in base a quando ti sei addormentato.
     settings:
       base:
