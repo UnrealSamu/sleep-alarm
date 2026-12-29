@@ -67,6 +67,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
     private func received(_ payload: [String: Any]) {
         guard let sent = payload[Report.poke] as? Double else { return }
+        Store.defaults.set(payload[Report.testUntil] as? Double ?? 0, forKey: Report.testUntil)
         Diary.add("chiamata dall'iPhone, partita alle \(Diary.time(Date(timeIntervalSince1970: sent)))")
     }
 

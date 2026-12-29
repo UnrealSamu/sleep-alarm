@@ -11,6 +11,7 @@ final class AppCore {
     private let link: PhoneLink
 
     private init() {
+        TestAlerts.shared.activate()
         service = AlarmService()
         link = PhoneLink(service: service)
         pulse = PhonePulse(service: service)

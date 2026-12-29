@@ -7,4 +7,6 @@ enum Report {
     static let diary = "diary"
     /// iPhone to Watch: when the iPhone asked the Watch to wake up.
     static let poke = "poke"
+    /// iPhone to Watch: the test mode is on until this time (0 when off).
+    static let testUntil = "testUntil"
 }

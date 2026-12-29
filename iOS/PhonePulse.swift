@@ -89,12 +89,20 @@ final class PhonePulse {
         if let alarm = service.alarmDate, alarm > startedAt, alarm <= .now { return stop("la sveglia è suonata") }
         if Date.now.timeIntervalSince(startedAt) > 10 * 3600 { return stop("passate 10 ore") }
         keepAlive()
+        call()
+    }
+
+    /// A single call, also used by the button of the test section.
+    func call() {
         let session = WCSession.default
         guard session.activationState == .activated else {
             service.note("chiamata al Watch non riuscita: collegamento spento")
             return
         }
-        let payload: [String: Any] = [Report.poke: Date.now.timeIntervalSince1970]
+        let payload: [String: Any] = [
+            Report.poke: Date.now.timeIntervalSince1970,
+            Report.testUntil: service.testMode ? service.testUntil.timeIntervalSince1970 : 0,
+        ]
         let waiting = session.outstandingUserInfoTransfers.contains { $0.userInfo[Report.poke] != nil }
         if waiting {
             // The previous call is still queued: try the other channel, which keeps only the latest.

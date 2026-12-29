@@ -19,6 +19,7 @@ final class AlarmService {
         var log: [String] = []
         /// Optional, so that data saved by older versions can still be read.
         var watchDiary: String?
+        var testUntil: Date?
     }
 
     private static let key = "stored"
@@ -82,13 +83,34 @@ final class AlarmService {
         }
     }
 
+    /// Notifies every step. Turns itself off after 2 hours, so it never disturbs the night.
+    var testMode: Bool {
+        get { testUntil > .now }
+        set {
+            data.testUntil = newValue ? .now.addingTimeInterval(2 * 3600) : nil
+            guard newValue else { return }
+            Task {
+                if await TestAlerts.shared.askPermission() {
+                    note("modalità di prova attiva per 2 ore")
+                } else {
+                    data.testUntil = nil
+                    note("notifiche non permesse: attivale in Impostazioni > Sleep Alarm")
+                }
+            }
+        }
+    }
+
+    var testUntil: Date { data.testUntil ?? .distantPast }
+
     init() {
         data = UserDefaults.standard.data(forKey: Self.key)
             .flatMap { try? JSONDecoder().decode(Stored.self, from: $0) } ?? Stored()
         refreshAuthorization()
     }
 
-    func note(_ text: String) {
+    /// `alert` is the shorter text for the notification of the test mode.
+    func note(_ text: String, alert: String? = nil) {
+        if testMode { TestAlerts.shared.post("iPhone", alert ?? text) }
         let stamp = Date.now.formatted(date: .numeric, time: .standard)
         data.log = Array((["\(stamp)  \(text)"] + data.log).prefix(300))
     }
@@ -118,7 +140,8 @@ final class AlarmService {
     func receive(onset: Date?, detail: String, diary: String?) -> Task<Void, Never> {
         data.lastSync = .now
         if let diary { data.watchDiary = diary }
-        note("Watch: \(detail)")
+        note("Watch: \(detail)",
+             alert: "Risposta del Watch RICEVUTA. \(detail.components(separatedBy: " | ").first ?? detail)")
         return enqueue { service in
             guard let onset else { return }
             service.data.onset = onset

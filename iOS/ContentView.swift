@@ -33,6 +33,12 @@ struct ContentView: View {
                     DatePicker("Orario", selection: $manualDate, in: Date.now...)
                     Button("Imposta") { service.setManual(manualDate) }
                 }
+                Section {
+                    Toggle("Modalità di prova", isOn: $service.testMode)
+                    Button("Chiama il Watch adesso") { AppCore.shared.pulse.call() }
+                } footer: {
+                    Text("Una notifica a ogni passaggio tra iPhone e Watch. Si spegne da sola dopo 2 ore.")
+                }
                 Section("Prove") {
                     Button("Sveglia di prova tra 2 minuti") { service.testAlarm() }
                     Button("Cancella le sveglie dell'app", role: .destructive) { service.cancelAll() }

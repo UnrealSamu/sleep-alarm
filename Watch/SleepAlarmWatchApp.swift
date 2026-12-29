@@ -97,6 +97,9 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
     private func check(_ task: WKRefreshBackgroundTask, source: String) {
         let work = Task {
             await WatchLink.shared.settle()
+            if Store.defaults.double(forKey: Report.testUntil) > Date.now.timeIntervalSince1970 {
+                TestAlerts.shared.post("Watch", "Mi sono SVEGLIATO (\(source)), ora rispondo all'iPhone")
+            }
             await Check.run(source: source, limit: 8)
             task.setTaskCompletedWithSnapshot(false)
         }
@@ -112,6 +115,7 @@ struct SleepAlarmWatchApp: App {
     @WKApplicationDelegateAdaptor(WatchDelegate.self) private var delegate
 
     init() {
+        TestAlerts.shared.activate()
         WatchLink.shared.activate()
     }
 
@@ -166,5 +170,7 @@ struct WatchView: View {
         Store.defaults.set(Date.now, forKey: Store.appOpenedKey)
         WidgetCenter.shared.reloadAllTimelines()
         reloadDiary()
+        // For the test mode, which is turned on from the iPhone. Asked only once by watchOS.
+        _ = await TestAlerts.shared.askPermission()
     }
 }
