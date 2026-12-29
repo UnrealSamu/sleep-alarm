@@ -48,10 +48,14 @@ final class HeartLog {
 
     var report: String {
         guard enabled else { return "" }
-        let lines = problem.map { [$0] } ?? (facts + slots).map { "\($0.name): \($0.value)" }
+        var lines: [String] = (facts + slots).map { "\($0.name): \($0.value)" }
+        if let problem { lines = [problem] }
         let history = nights.map { "\($0.id): \(comparison($0)). \(verdict($0))" }
-        return "\n\nBATTITO, NOTTI A CONFRONTO\n" + ([conclusion] + history).joined(separator: "\n")
-            + "\n\nBATTITO, ULTIMA NOTTE\n" + lines.joined(separator: "\n")
+        var all = ["", "", "BATTITO, NOTTI A CONFRONTO", conclusion]
+        all += history
+        all += ["", "BATTITO, ULTIMA NOTTE"]
+        all += lines
+        return all.joined(separator: "\n")
     }
 
     /// From 3 hours before the onset to the alarm.
@@ -131,14 +135,19 @@ final class HeartLog {
         let night = HeartNight(
             id: id, movement: onset, heart: HeartAnalysis.onset(in: samples), apple: appleOnset(stages),
             samples: samples.count, longestGap: gaps.max() ?? 0)
-        nights = Array(([night] + nights.filter { $0.id != id }).sorted { $0.id > $1.id }.prefix(60))
+        var updated = nights.filter { $0.id != id }
+        updated.append(night)
+        updated.sort { $0.id > $1.id }
+        nights = Array(updated.prefix(60))
         current = id
     }
 
     func comparison(_ night: HeartNight) -> String {
         func part(_ name: String, _ date: Date?, _ error: Int?) -> String {
             guard let date else { return "\(name) -" }
-            return "\(name) \(time(date))" + (error.map { " (\($0 > 0 ? "+" : "")\($0) min)" } ?? "")
+            guard let error else { return "\(name) \(time(date))" }
+            let sign = error > 0 ? "+" : ""
+            return "\(name) \(time(date)) (\(sign)\(error) min)"
         }
         return [
             part("movimento", night.movement, night.movementError),

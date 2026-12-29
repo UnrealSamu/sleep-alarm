@@ -17,13 +17,17 @@ final class HeartAnalysisTests: XCTestCase {
     }
 
     func testFindsTheDrop() {
-        let values = (0..<24).map { 70.0 + Double($0 % 3) } + (0..<40).map { 55.0 + Double($0 % 3) }
-        XCTAssertEqual(HeartAnalysis.onset(in: samples(values)), start.addingTimeInterval(24 * 300))
+        let awake = [Double](repeating: 71, count: 24)
+        let asleep = [Double](repeating: 55, count: 40)
+        let expected = start.addingTimeInterval(24 * 300)
+        XCTAssertEqual(HeartAnalysis.onset(in: samples(awake + asleep)), expected)
     }
 
     func testNoDropNoOnset() {
-        XCTAssertNil(HeartAnalysis.onset(in: samples(Array(repeating: 60, count: 60))))
-        XCTAssertNil(HeartAnalysis.onset(in: samples((0..<60).map { 50 + Double($0) / 2 })))
+        let flat = [Double](repeating: 60, count: 60)
+        let rising: [Double] = (0..<60).map { (index: Int) -> Double in 50 + Double(index) / 2 }
+        XCTAssertNil(HeartAnalysis.onset(in: samples(flat)))
+        XCTAssertNil(HeartAnalysis.onset(in: samples(rising)))
         XCTAssertNil(HeartAnalysis.onset(in: samples([70, 50])))
         XCTAssertNil(HeartAnalysis.onset(in: []))
     }

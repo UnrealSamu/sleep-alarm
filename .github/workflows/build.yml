@@ -5,12 +5,17 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: macos-26-intel
+  # In parallelo: l'IPA va usato solo se anche i test sono riusciti.
+  test:
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Test della logica
         run: swift test --package-path SleepCore
+  build:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
       - name: Genera il progetto Xcode
         run: |
           # Versione pronta: con brew, sui Mac Intel, andrebbe compilata da zero.

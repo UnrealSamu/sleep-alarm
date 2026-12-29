@@ -39,7 +39,7 @@ private struct LogEntry: Identifiable {
         for word in ["AVVIO AUTOMATICO", "RISVEGLIO", "CONSEGNATA", "NON", "ERRORE", "FERMO"] {
             title = title.replacingOccurrences(of: word, with: word.lowercased())
         }
-        self.title = title.prefix(1).uppercased() + title.dropFirst()
+        self.title = title.prefix(1).uppercased() + String(title.dropFirst())
     }
 
     private static func kind(of text: String) -> Kind {
