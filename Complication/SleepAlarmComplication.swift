@@ -7,6 +7,19 @@ import WidgetKit
 struct AlarmEntry: TimelineEntry {
     let date: Date
     var recording = true
+    /// The alarm still to come, as last confirmed by the iPhone.
+    var alarm: Date?
+    var phase = MoonView.evening
+
+    init(date: Date, recording: Bool = true) {
+        self.date = date
+        self.recording = recording
+        let alarm = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.alarm))
+        let minutes = Store.defaults.integer(forKey: Report.minutes)
+        guard alarm > date, minutes > 0 else { return }
+        self.alarm = alarm
+        phase = MoonView.phase(onset: alarm.addingTimeInterval(-Double(minutes) * 60), alarm: alarm, now: date)
+    }
 }
 
 struct Provider: TimelineProvider {
@@ -19,13 +32,14 @@ struct Provider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<AlarmEntry>) -> Void) {
         Task {
             let recording = await IconCheck.run()
-            // The second entry appears by itself only if no other update comes in the
-            // meantime (they are normally 20 to 45 minutes apart).
-            let entries = [
-                AlarmEntry(date: .now, recording: recording),
-                AlarmEntry(date: .now.addingTimeInterval(90 * 60), recording: false),
-            ]
-            completion(Timeline(entries: entries, policy: .after(.now.addingTimeInterval(20 * 60))))
+            // The moon keeps filling up between two updates, normally 20 to 45 minutes
+            // apart. The last entry appears only if no other update comes in the meantime.
+            let now = Date.now
+            var entries = stride(from: 0.0, to: 90, by: 15).map {
+                AlarmEntry(date: now.addingTimeInterval($0 * 60), recording: recording)
+            }
+            entries.append(AlarmEntry(date: now.addingTimeInterval(90 * 60), recording: false))
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(20 * 60))))
         }
     }
 }
@@ -58,28 +72,49 @@ enum IconCheck {
     }
 }
 
-/// Says at a glance whether the movement is being recorded.
+/// The moon and the time of the alarm; "attivo" while there is no alarm yet, and a
+/// warning when the movement is not being recorded.
 struct AlarmIcon: View {
     @Environment(\.widgetFamily) private var family
-    let recording: Bool
+    let entry: AlarmEntry
 
-    private var symbol: String { recording ? "moon.zzz.fill" : "exclamationmark.triangle.fill" }
-    private var text: String { recording ? "attivo" : "apri" }
+    private var text: String {
+        guard entry.recording else { return "apri" }
+        return entry.alarm.map(Diary.time) ?? "attivo"
+    }
+
+    private var sentence: String {
+        guard entry.recording else { return "Apri Sonno Pieno" }
+        return entry.alarm.map { "Sveglia \(Diary.time($0))" } ?? "Sonno attivo"
+    }
 
     var body: some View {
         switch family {
         case .accessoryInline:
-            Label(recording ? "Sonno attivo" : "Apri Sonno Pieno", systemImage: symbol)
+            Label(sentence, systemImage: entry.recording ? "moon.zzz.fill" : "exclamationmark.triangle.fill")
         case .accessoryCorner:
-            Image(systemName: symbol).font(.title2).widgetLabel(text)
+            picture.padding(4).widgetLabel(sentence)
         default:
             ZStack {
                 AccessoryWidgetBackground()
-                VStack(spacing: 0) {
-                    Image(systemName: symbol)
-                    Text(text).font(.system(size: 11, weight: .medium)).minimumScaleFactor(0.6)
+                VStack(spacing: 1) {
+                    picture.frame(width: 20, height: 20)
+                    Text(text)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 }
+                .padding(.horizontal, 3)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        if entry.recording {
+            MoonView(phase: entry.phase, dark: .white.opacity(0.25))
+        } else {
+            Image(systemName: "exclamationmark.triangle.fill")
         }
     }
 }
@@ -88,11 +123,11 @@ struct AlarmIcon: View {
 struct SleepAlarmComplication: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "SleepAlarm", provider: Provider()) { entry in
-            AlarmIcon(recording: entry.recording)
+            AlarmIcon(entry: entry)
                 .containerBackground(.clear, for: .widget)
         }
         .configurationDisplayName("Sonno Pieno")
-        .description("Tiene attivo il rilevamento notturno.")
+        .description("L'ora della sveglia, e se il movimento viene registrato.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryInline])
     }
 }

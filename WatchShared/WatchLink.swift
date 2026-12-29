@@ -1,5 +1,6 @@
 import Foundation
 import WatchConnectivity
+import WidgetKit
 
 /// Set from the queue WatchConnectivity uses for its replies.
 private final class Confirmation: @unchecked Sendable {
@@ -51,8 +52,12 @@ final class WatchLink: NSObject, WCSessionDelegate {
         let confirmation = Confirmation()
         let transfer = session.transferUserInfo(payload)
         session.sendMessage(payload, replyHandler: { reply in
-            if let alarm = reply[Report.alarm] as? Double { Store.defaults.set(alarm, forKey: Report.alarm) }
             if let minutes = reply[Report.minutes] as? Int { Store.defaults.set(minutes, forKey: Report.minutes) }
+            if let alarm = reply[Report.alarm] as? Double, alarm != Store.defaults.double(forKey: Report.alarm) {
+                Store.defaults.set(alarm, forKey: Report.alarm)
+                // The icon on the watch face shows the time of the alarm.
+                WidgetCenter.shared.reloadAllTimelines()
+            }
             confirmation.confirm()
         }, errorHandler: { _ in })
         while !confirmation.isReceived && transfer.isTransferring

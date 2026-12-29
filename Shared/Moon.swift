@@ -9,11 +9,13 @@ extension Color {
 struct MoonView: View {
     /// 0 is dark, 1 is full.
     let phase: Double
+    /// The part not lit yet. Tinted watch faces only keep the opacity.
+    var dark = Color(red: 0.29, green: 0.25, blue: 0.57)
 
     /// Shown before falling asleep.
-    static let evening = 0.2
+    nonisolated static let evening = 0.2
 
-    static func phase(onset: Date, alarm: Date, now: Date) -> Double {
+    nonisolated static func phase(onset: Date, alarm: Date, now: Date) -> Double {
         let total = alarm.timeIntervalSince(onset)
         guard total > 0 else { return 1 }
         let slept = min(max(now.timeIntervalSince(onset) / total, 0), 1)
@@ -22,7 +24,7 @@ struct MoonView: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(Color(red: 0.29, green: 0.25, blue: 0.57))
+            Circle().fill(dark)
             LitPart(phase: phase).fill(LinearGradient(
                 colors: [Color(red: 1, green: 0.91, blue: 0.72), Color(red: 1, green: 0.74, blue: 0.49)],
                 startPoint: .top, endPoint: .bottom))
