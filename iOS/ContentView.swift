@@ -168,6 +168,7 @@ private struct DetailsView: View {
     @Bindable var service: AlarmService
     @State private var copied = false
     @State private var heart = HeartLog()
+    private let wakes = AppCore.shared.wakes
 
     var body: some View {
         Form {
@@ -189,16 +190,22 @@ private struct DetailsView: View {
             Section("Registro") {
                 Button(copied ? "Copiato" : "Copia tutto") {
                     UIPasteboard.general.string = service.fullReport + heart.report
+                        + (heart.enabled ? wakes.report(onset: service.onset, alarm: service.alarmDate) : "")
                     copied = true
                 }
                 NavigationLink("Watch") { LogView(title: "Watch", lines: service.watchDiary) }
                 NavigationLink("iPhone") { LogView(title: "iPhone", lines: service.log) }
                 if heart.enabled { NavigationLink("Battito") { HeartView(heart: heart) } }
+                if heart.enabled {
+                    NavigationLink("Risvegli dal battito") {
+                        WakesView(wakes: wakes, onset: service.onset, alarm: service.alarmDate)
+                    }
+                }
             }
             Section {
                 Toggle("Raccogli il battito", isOn: $heart.enabled)
             } footer: {
-                Text("Dati letti da Salute, solo per analisi. La sveglia non li usa.")
+                Text("Dati letti da Salute, solo per analisi. Annota anche quando un nuovo battito risveglia l'app. La sveglia non li usa.")
             }
             Section {
                 Button("Cancella le sveglie dell'app", role: .destructive) { service.cancelAll() }
@@ -208,6 +215,8 @@ private struct DetailsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: heart.enabled) {
             await heart.refresh(onset: service.onset, alarm: service.alarmDate)
+            // After the Health permission has been asked.
+            wakes.apply(enabled: heart.enabled)
         }
     }
 }

@@ -8,13 +8,17 @@ final class AppCore {
 
     let service: AlarmService
     let pulse: PhonePulse
+    let wakes: HeartWakes
     private let link: PhoneLink
 
     private init() {
         TestAlerts.shared.activate()
         service = AlarmService()
         link = PhoneLink(service: service)
-        pulse = PhonePulse(service: service)
+        let pulse = PhonePulse(service: service)
+        self.pulse = pulse
+        wakes = HeartWakes(audioActive: { pulse.isActive })
+        if HeartLog.isEnabled { wakes.apply(enabled: true) }
     }
 }
 

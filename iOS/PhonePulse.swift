@@ -11,6 +11,7 @@ final class PhonePulse {
     private var player: AVAudioPlayer?
     private var timer: Timer?
     private var startedAt: Date?
+    var isActive: Bool { startedAt != nil }
     private var observers: [NSObjectProtocol] = []
 
     init(service: AlarmService) {
