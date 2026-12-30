@@ -32,23 +32,11 @@ struct ContentView: View {
                     .padding()
                 }
             }
-            .background {
-                LinearGradient(
-                    colors: [Color(red: 0.18, green: 0.15, blue: 0.43), Color(red: 0.05, green: 0.05, blue: 0.16)],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .overlay { stars }
-                .ignoresSafeArea()
-            }
+            .background { NightSky(stars: true) }
             .navigationTitle("Sonno Pieno")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                NavigationLink {
-                    DetailsView(service: service)
-                } label: {
-                    Image(systemName: "wrench.and.screwdriver")
-                }
-                .accessibilityLabel("Dettagli e prove")
+                NavigationLink("Dettagli") { DetailsView(service: service) }
             }
         }
         .tint(Color.moon)
@@ -80,21 +68,6 @@ struct ContentView: View {
         } else {
             scene(0, "Sveglia spenta", "Stanotte non suonerà.")
         }
-    }
-
-    private var stars: some View {
-        Canvas { context, size in
-            let places: [(x: Double, y: Double, radius: Double)] = [
-                (0.12, 0.17, 1.4), (0.24, 0.29, 1), (0.85, 0.16, 1.2),
-                (0.90, 0.25, 1.5), (0.09, 0.34, 1.1), (0.76, 0.335, 1),
-            ]
-            for star in places {
-                let dot = CGRect(x: star.x * size.width, y: star.y * size.height,
-                                 width: star.radius * 2, height: star.radius * 2)
-                context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.6)))
-            }
-        }
-        .accessibilityHidden(true)
     }
 
     /// The time of the alarm comes first: it is what one looks for when half awake.
@@ -205,60 +178,84 @@ private struct DetailsView: View {
 
     var body: some View {
         Form {
-            Section("Stato") {
-                LabeledContent("Ultimo segnale dal Watch", value: service.lastSync.map {
-                    $0.formatted(date: .abbreviated, time: .shortened)
-                } ?? "mai")
-                LabeledContent("Permesso sveglie", value: service.authorization)
-            }
-            Section {
-                Button("Chiama il Watch") { AppCore.shared.pulse.call() }
-                Button("Sveglia di prova tra 2 minuti") { service.testAlarm() }
-                Toggle("Notifiche di prova", isOn: $service.testMode)
-            } header: {
-                Text("Prove")
-            } footer: {
-                Text("Le notifiche segnalano ogni passaggio tra iPhone e Watch e si spengono dopo 2 ore.")
-            }
-            Section("Registro") {
-                Button(copied ? "Copiato" : "Copia tutto") {
-                    UIPasteboard.general.string = service.fullReport + heart.report
-                    copied = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        copied = false
-                    }
-                }
-                NavigationLink("Watch") { LogView(title: "Watch", lines: service.watchDiary) }
-                NavigationLink("iPhone") { LogView(title: "iPhone", lines: service.log) }
-                if heart.enabled { NavigationLink("Battito") { HeartView(heart: heart) } }
-            }
-            Section {
-                Toggle("Raccogli il battito", isOn: $heart.enabled)
-            } footer: {
-                Text("Dati letti da Salute, solo per analisi. La sveglia non li usa.")
-            }
-            Section {
-                Button("Cancella le sveglie dell'app", role: .destructive) { askToCancel = true }
-                    .confirmationDialog(
-                        "Cancellare le sveglie dell'app?", isPresented: $askToCancel, titleVisibility: .visible
-                    ) {
-                        Button("Cancella", role: .destructive) { service.cancelAll() }
-                    } message: {
-                        Text("Se la sveglia di stanotte è già impostata, non suonerà.")
-                    }
-            }
+            Section { summary }.listRowBackground(Color.clear)
+            Group { sections }.listRowBackground(Color.veil)
         }
-        .navigationTitle("Dettagli e prove")
+        .nightList()
+        .navigationTitle("Dettagli")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: heart.enabled) {
             await heart.refresh(onset: service.onset, alarm: service.alarmDate)
+        }
+    }
+
+    /// Says first whether something needs attention.
+    private var summary: some View {
+        let warning = service.isAuthorized ? service.warning(now: .now) : "Manca il permesso per le sveglie."
+        let fine = service.enabled && warning == nil
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(!service.enabled ? "Sveglia spenta" : fine ? "Tutto a posto" : "Da sistemare")
+                .font(.system(.title, design: .rounded, weight: .bold))
+            if service.enabled, let warning {
+                Text(warning).foregroundStyle(.secondary)
+            }
+        }
+        .listRowInsets(EdgeInsets())
+    }
+
+    private func moment(_ date: Date?) -> String {
+        date?.formatted(date: .abbreviated, time: .shortened) ?? "mai"
+    }
+
+    @ViewBuilder
+    private var sections: some View {
+        Section("Stato") {
+            LabeledContent("Risposta del Watch", value: moment(service.lastSync))
+            LabeledContent("Avvio automatico", value: moment(service.lastAutomation))
+            LabeledContent("Permesso sveglie", value: service.authorization)
+        }
+        Section {
+            Button("Chiama il Watch") { AppCore.shared.pulse.call() }
+            Button("Sveglia di prova tra 2 minuti") { service.testAlarm() }
+            Toggle("Notifiche di prova", isOn: $service.testMode)
+        } header: {
+            Text("Prove")
+        } footer: {
+            Text("Le notifiche segnalano ogni passaggio tra iPhone e Watch e si spengono dopo 2 ore.")
+        }
+        Section("Registro") {
+            Button(copied ? "Copiato" : "Copia tutto") {
+                UIPasteboard.general.string = service.fullReport + heart.report
+                copied = true
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    copied = false
+                }
+            }
+            NavigationLink("Watch") { LogView(title: "Watch", lines: service.watchDiary) }
+            NavigationLink("iPhone") { LogView(title: "iPhone", lines: service.log) }
+            if heart.enabled { NavigationLink("Battito") { HeartView(heart: heart) } }
+        }
+        Section {
+            Toggle("Raccogli il battito", isOn: $heart.enabled)
+        } footer: {
+            Text("Dati letti da Salute, solo per analisi. La sveglia non li usa.")
+        }
+        Section {
+            Button("Cancella le sveglie dell'app", role: .destructive) { askToCancel = true }
+                .confirmationDialog(
+                    "Cancellare le sveglie dell'app?", isPresented: $askToCancel, titleVisibility: .visible
+                ) {
+                    Button("Cancella", role: .destructive) { service.cancelAll() }
+                } message: {
+                    Text("Se la sveglia di stanotte è già impostata, non suonerà.")
+                }
         }
     }
 }
 
 private extension View {
     func card() -> some View {
-        padding().background(.white.opacity(0.08), in: .rect(cornerRadius: 20))
+        padding().background(Color.veil, in: .rect(cornerRadius: 20))
     }
 }

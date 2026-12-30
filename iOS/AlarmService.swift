@@ -50,13 +50,15 @@ final class AlarmService {
     private var last: Task<Void, Never>?
     private let planner = AlarmPlanner()
 
-    var authorization = "non richiesta"
-    var isAuthorized: Bool { authorization == "concessa" }
+    var authorization = "non richiesto"
+    var isAuthorized: Bool { authorization == "concesso" }
     /// iOS asks only once: after a refusal only Settings can change it.
-    var isDenied: Bool { authorization == "negata" }
+    var isDenied: Bool { authorization == "negato" }
     var onset: Date? { data.onset }
     var alarmDate: Date? { data.night?.alarmDate }
     var lastSync: Date? { data.lastSync }
+    /// Nil also when it was only known from the log of an older version.
+    var lastAutomation: Date? { data.lastAutomation.flatMap { $0 == .distantPast ? nil : $0 } }
     var log: [String] { data.log }
 
     private var duration: TimeInterval { Double(data.minutes) * 60 }
@@ -207,10 +209,10 @@ final class AlarmService {
 
     func refreshAuthorization() {
         switch AlarmManager.shared.authorizationState {
-        case .authorized: authorization = "concessa"
-        case .denied: authorization = "negata"
-        case .notDetermined: authorization = "non richiesta"
-        @unknown default: authorization = "sconosciuta"
+        case .authorized: authorization = "concesso"
+        case .denied: authorization = "negato"
+        case .notDetermined: authorization = "non richiesto"
+        @unknown default: authorization = "sconosciuto"
         }
     }
 
@@ -357,7 +359,7 @@ final class AlarmService {
             note("automatismo disattivato, sveglia cancellata")
         } catch {
             note("errore cancellazione: \(error.localizedDescription)")
-            warn("La sveglia già impostata non si è cancellata. Usa Cancella le sveglie in Dettagli e prove.")
+            warn("La sveglia già impostata non si è cancellata. Usa Cancella le sveglie in Dettagli.")
         }
     }
 }

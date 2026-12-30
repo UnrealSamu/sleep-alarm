@@ -57,9 +57,7 @@ private struct LogEntry: Identifiable {
         switch kind {
         case .problem: "exclamationmark.triangle.fill"
         case .alarm: "alarm.fill"
-        case .wake: "bolt.fill"
-        case .answer: "arrow.left.arrow.right"
-        case .normal, .minor: "circle.fill"
+        case .wake, .answer, .normal, .minor: "circle.fill"
         }
     }
 
@@ -67,7 +65,7 @@ private struct LogEntry: Identifiable {
         switch kind {
         case .problem: .orange
         case .alarm: .moon
-        case .wake, .answer: .indigo
+        case .wake, .answer: Color(red: 0.66, green: 0.62, blue: 0.96)
         case .normal, .minor: .gray
         }
     }
@@ -111,8 +109,10 @@ struct LogView: View {
                 Section(groups[index].name) {
                     ForEach(groups[index].entries) { entry in row(entry) }
                 }
+                .listRowBackground(Color.veil)
             }
         }
+        .nightList()
         .overlay {
             if lines.isEmpty { ContentUnavailableView("Nessun evento", systemImage: "list.bullet") }
         }
@@ -123,7 +123,8 @@ struct LogView: View {
     private func row(_ entry: LogEntry) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(entry.time).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            Image(systemName: entry.symbol).font(.caption2).foregroundStyle(entry.color).frame(width: 16)
+            Image(systemName: entry.symbol)
+                .font(.system(size: entry.symbol == "circle.fill" ? 6 : 11)).foregroundStyle(entry.color).frame(width: 16)
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.title).font(.subheadline)
                 if !entry.details.isEmpty {
@@ -140,48 +141,54 @@ struct HeartView: View {
 
     var body: some View {
         List {
-            if let problem = heart.problem {
-                Text(problem)
-            } else {
-                Section("Battiti al minuto") {
-                    Chart {
-                        ForEach(heart.points) { point in
-                            LineMark(x: .value("Ora", point.date), y: .value("Battito", point.value))
-                                .foregroundStyle(.pink)
-                        }
-                        if let onset = heart.onset {
-                            RuleMark(x: .value("Inizio sonno", onset))
-                                .foregroundStyle(Color.moon)
-                                .annotation(position: .top) { Text("inizio sonno").font(.caption2) }
-                        }
-                    }
-                    .chartYScale(domain: .automatic(includesZero: false))
-                    .frame(height: 200)
-                    .padding(.vertical, 8)
-                }
-                Section("Riepilogo") {
-                    ForEach(heart.facts) { fact in LabeledContent(fact.name, value: fact.value) }
-                }
-                Section("Ogni 5 minuti") {
-                    ForEach(heart.slots) { slot in LabeledContent(slot.name, value: slot.value) }
-                }
-            }
-            if !heart.nights.isEmpty {
-                Section {
-                    ForEach(heart.nights) { night in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("\(night.id)  \(heart.verdict(night))").font(.subheadline)
-                            Text(heart.comparison(night)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("Notti a confronto")
-                } footer: {
-                    Text(heart.conclusion + " Anche l'orario di Apple è una stima.")
-                }
-            }
+            Group { content }.listRowBackground(Color.veil)
         }
+        .nightList()
         .navigationTitle("Battito")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let problem = heart.problem {
+            Text(problem)
+        } else {
+            Section("Battiti al minuto") {
+                Chart {
+                    ForEach(heart.points) { point in
+                        LineMark(x: .value("Ora", point.date), y: .value("Battito", point.value))
+                            .foregroundStyle(.pink)
+                    }
+                    if let onset = heart.onset {
+                        RuleMark(x: .value("Inizio sonno", onset))
+                            .foregroundStyle(Color.moon)
+                            .annotation(position: .top) { Text("inizio sonno").font(.caption2) }
+                    }
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 200)
+                .padding(.vertical, 8)
+            }
+            Section("Riepilogo") {
+                ForEach(heart.facts) { fact in LabeledContent(fact.name, value: fact.value) }
+            }
+            Section("Ogni 5 minuti") {
+                ForEach(heart.slots) { slot in LabeledContent(slot.name, value: slot.value) }
+            }
+        }
+        if !heart.nights.isEmpty {
+            Section {
+                ForEach(heart.nights) { night in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(night.id)  \(heart.verdict(night))").font(.subheadline)
+                        Text(heart.comparison(night)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Notti a confronto")
+            } footer: {
+                Text(heart.conclusion + " Anche l'orario di Apple è una stima.")
+            }
+        }
     }
 }

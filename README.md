@@ -28,7 +28,7 @@ Serve WatchBridge, che installa anche l'app del Watch. Il workflow *watchbridge*
 2. Watch: apri l'app, consenti il movimento e metti l'icona sul quadrante, anche su quello usato di notte.
 3. Comandi Rapidi: crea due automazioni, alle 4:00 e alle 6:00, con l'azione *Cerca la sveglia* ed *Esegui subito*.
 
-Se manca qualcosa, la schermata principale lo dice. In *Dettagli e prove* ci sono le prove e il registro (*Copia tutto*).
+Se manca qualcosa, la schermata principale lo dice. In *Dettagli* ci sono le prove e il registro (*Copia tutto*).
 
 ## Limiti noti
 
