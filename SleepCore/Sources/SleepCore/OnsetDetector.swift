@@ -72,13 +72,17 @@ public struct OnsetDetector: Sendable {
     public init() {}
 
     /// `epochs` must be sorted by start. Returns the first accepted onset.
-    public func onset(in epochs: [Epoch]) -> Date? {
+    /// Nothing that touches a stretch on the charger can be sleep.
+    public func onset(in epochs: [Epoch], charging: [DateInterval] = []) -> Date? {
         guard epochs.count >= windowMinutes else { return nil }
         for first in 0...(epochs.count - windowMinutes) {
             let window = epochs[first..<(first + windowMinutes)]
             guard epochs[first].activity < stillThreshold,
                   isContiguous(window),
-                  window.contains(where: { $0.activity >= offWristThreshold })
+                  window.contains(where: { $0.activity >= offWristThreshold }),
+                  !window.contains(where: { epoch in
+                      charging.contains { epoch.start >= $0.start && epoch.start < $0.end }
+                  })
             else { continue }
             let still = window.filter { $0.activity < stillThreshold }.count
             guard Double(still) >= minStillFraction * Double(windowMinutes) else { continue }
