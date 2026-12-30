@@ -3,6 +3,8 @@ import WatchConnectivity
 
 final class PhoneLink: NSObject, WCSessionDelegate {
     private let service: AlarmService
+    /// To tell whether a report started the app.
+    private let startedAt = Date.now
     /// The Watch sends every report twice, by message and by queue.
     private var handled: [Double] = []
 
@@ -24,13 +26,14 @@ final class PhoneLink: NSObject, WCSessionDelegate {
             guard !handled.contains(sentAt) else { return done() }
             handled = Array((handled + [sentAt]).suffix(50))
         }
+        let fresh = Date.now.timeIntervalSince(startedAt) < 5 ? ", app riavviata" : ""
         let delay = sentAt.map { Int(Date.now.timeIntervalSince1970 - $0) } ?? -1
         Task { @MainActor in
             let app = UIApplication.shared
             let state = app.isProtectedDataAvailable ? "sbloccato" : "bloccato"
             let token = app.beginBackgroundTask()
             await service.receive(
-                onset: onset, detail: "\(detail) [\(channel), ritardo \(delay)s, iPhone \(state)]", diary: diary).value
+                onset: onset, detail: "\(detail) [\(channel), ritardo \(delay)s, iPhone \(state)\(fresh)]", diary: diary).value
             done()
             app.endBackgroundTask(token)
         }

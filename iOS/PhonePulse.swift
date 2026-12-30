@@ -2,16 +2,16 @@ import AVFoundation
 import UIKit
 import WatchConnectivity
 
-/// Started at night by the Shortcuts automation. Calls the Watch every 15 minutes
-/// (a transfer from the iPhone wakes the Watch app in the background) and keeps the
-/// iPhone app running with silent audio until the alarm is settled.
+/// Started at night by the Shortcuts automation. Calls the Watch: a transfer from the
+/// iPhone wakes the Watch app in the background. Normally that is all, and the answer
+/// starts the iPhone app again. Being tested: the morning automation still uses the old
+/// way, silent audio and a call every 15 minutes until the alarm is settled.
 @MainActor
 final class PhonePulse {
     private let service: AlarmService
     private var player: AVAudioPlayer?
     private var timer: Timer?
     private var startedAt: Date?
-    var isActive: Bool { startedAt != nil }
     private var observers: [NSObjectProtocol] = []
 
     init(service: AlarmService) {
@@ -21,12 +21,15 @@ final class PhonePulse {
         observe(UIApplication.didBecomeActiveNotification)
     }
 
+    /// The automation at 6:00 is the safety net of the one at 4:00.
+    private var needsAudio: Bool { (5..<8).contains(Calendar.current.component(.hour, from: .now)) }
+
     /// Returns after the first answer of the Watch, or after 25 seconds, before iOS
-    /// stops the automation. Meanwhile the silent audio and a background task keep
-    /// the app ready for a slower answer.
+    /// stops the automation.
     func start() async {
         let state = UIApplication.shared.isProtectedDataAvailable ? "sbloccato" : "bloccato"
-        service.note("AVVIO AUTOMATICO, iPhone \(state)")
+        let withAudio = needsAudio
+        service.note("AVVIO AUTOMATICO \(withAudio ? "con" : "senza") audio, iPhone \(state)")
         guard service.enabled else {
             service.note("la sveglia automatica è spenta")
             return
@@ -36,30 +39,32 @@ final class PhonePulse {
             return
         }
         let began = Date.now
-        startedAt = began
-        keepAlive()
         holdInBackground()
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.beat() }
+        if withAudio {
+            startedAt = began
+            keepAlive()
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.beat() }
+            }
         }
         // The link is still coming up when the app has just been launched.
         for _ in 0..<50 where WCSession.default.activationState != .activated {
             try? await Task.sleep(for: .milliseconds(100))
         }
         let before = service.lastSync
-        beat()
+        if withAudio { beat() } else { call() }
         while service.lastSync == before && Date.now.timeIntervalSince(began) < 25 {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        let audio = player?.isPlaying == true ? "attivo" : "FERMO"
+        let audio = !withAudio ? "non usato" : player?.isPlaying == true ? "attivo" : "FERMO"
         let seconds = Int(Date.now.timeIntervalSince(began))
         service.note(service.lastSync == before
             ? "ancora nessuna risposta dopo \(seconds) s, audio \(audio)"
             : "risposta ricevuta dopo \(seconds) s, audio \(audio)")
     }
 
-    /// Extra time from iOS in case the silent audio cannot start. iOS ends it by itself.
+    /// Extra time from iOS, so that the call can leave. iOS ends it by itself.
     private func holdInBackground() {
         var token = UIBackgroundTaskIdentifier.invalid
         token = UIApplication.shared.beginBackgroundTask {

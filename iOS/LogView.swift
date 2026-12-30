@@ -201,27 +201,3 @@ struct HeartView: View {
         }
     }
 }
-
-struct WakesView: View {
-    let wakes: HeartWakes
-    let onset: Date?
-    let alarm: Date?
-
-    var body: some View {
-        List {
-            Section {
-                LabeledContent("Prova", value: wakes.status)
-                Text(wakes.summary(onset: onset, alarm: alarm)).font(.subheadline)
-            } footer: {
-                Text("Contano i risvegli senza audio: con l'audio attivo l'app era già in funzione.")
-            }
-            Section("Risvegli") {
-                ForEach(Array(wakes.wakes.reversed().enumerated()), id: \.offset) { _, wake in
-                    Text(wakes.line(wake)).font(.subheadline)
-                }
-            }
-        }
-        .navigationTitle("Risvegli dal battito")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}

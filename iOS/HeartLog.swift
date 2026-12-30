@@ -4,7 +4,7 @@ import SleepCore
 
 /// Only collects data, to find out whether the heart rate would help. Reads what the
 /// Watch already saved in Health, and only while the details page is open: the alarm
-/// never uses it. The test that runs at night is in HeartWakes.
+/// never uses it and nothing here runs at night.
 @MainActor
 @Observable
 final class HeartLog {
@@ -14,8 +14,7 @@ final class HeartLog {
     private let heartRate = HKQuantityType(.heartRate)
     private let sleep = HKCategoryType(.sleepAnalysis)
 
-    static var isEnabled: Bool { UserDefaults.standard.bool(forKey: key) }
-    var enabled = HeartLog.isEnabled {
+    var enabled = UserDefaults.standard.bool(forKey: HeartLog.key) {
         didSet { UserDefaults.standard.set(enabled, forKey: Self.key) }
     }
     /// Newest first.
