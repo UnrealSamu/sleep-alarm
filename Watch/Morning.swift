@@ -18,8 +18,9 @@ actor Morning {
         Store.defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(NightSummary.self, from: $0) }
     }
 
+    /// Shown until 20:00, when the next night begins.
     static func isCurrent(_ summary: NightSummary, now: Date) -> Bool {
-        now.timeIntervalSince(summary.end) < 10 * 3600
+        AlarmPlanner().windowStart(now: now) <= summary.end
     }
 
     private static var alarm: Date { Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.alarm)) }
