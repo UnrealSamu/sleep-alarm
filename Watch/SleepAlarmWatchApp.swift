@@ -4,7 +4,6 @@ import WatchKit
 import WidgetKit
 
 enum Refresh {
-    static let identifier = "night"
     static let nextKey = "nextWake"
 
     /// watchOS decides when (and whether) to actually run this.
@@ -13,7 +12,7 @@ enum Refresh {
         UserDefaults.standard.set(date, forKey: nextKey)
         WKApplication.shared().scheduleBackgroundRefresh(
             withPreferredDate: date,
-            userInfo: identifier as NSString
+            userInfo: nil
         ) { error in
             if let error {
                 UserDefaults.standard.removeObject(forKey: nextKey)
@@ -39,7 +38,11 @@ enum Check {
     @discardableResult
     static func run(source: String, limit: TimeInterval) async -> NightResult {
         var night = await NightMonitor.shared.run(source: source, limit: limit)
-        night.detail += " | \(await conditions())"
+        let icons = await iconCount()
+        if icons == 0, night.problem == nil {
+            night.problem = "Sul quadrante del Watch manca l'icona di Sonno Pieno: senza, la sveglia non funziona."
+        }
+        night.detail += " | \(await conditions(icons: icons))"
         Diary.add(night.detail)
         await WatchLink.shared.send(night)
         return night
@@ -56,11 +59,11 @@ enum Check {
 
     /// The conditions that can keep watchOS from waking the app.
     @MainActor
-    private static func conditions() async -> String {
+    private static func conditions(icons: Int?) -> String {
         let device = WKInterfaceDevice.current()
         device.isBatteryMonitoringEnabled = true
         let charging = device.batteryState == .charging || device.batteryState == .full
-        let complications = await iconCount().map { "\($0)" } ?? "?"
+        let complications = icons.map { "\($0)" } ?? "?"
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled ? "sì" : "no"
         return "risvegli watchOS \(Store.Counter.system.value), iPhone \(Store.Counter.phone.value), "
             + "icona \(Store.Counter.icon.value), "
@@ -100,7 +103,14 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
     }
 
     private func check(_ task: WKRefreshBackgroundTask, source: String) {
+        // By day a wake from watchOS has nothing new to say to the iPhone.
+        let idle = source == "sfondo" && (10..<20).contains(Calendar.current.component(.hour, from: .now))
         let work = Task {
+            if idle {
+                // Only to keep the recording going.
+                _ = await NightMonitor.shared.run(source: source, limit: 8)
+                return task.setTaskCompletedWithSnapshot(false)
+            }
             await WatchLink.shared.settle()
             if Store.defaults.double(forKey: Report.testUntil) > Date.now.timeIntervalSince1970 {
                 TestAlerts.shared.post("Watch", "Mi sono SVEGLIATO (\(source)), ora rispondo all'iPhone")
@@ -163,7 +173,7 @@ struct WatchView: View {
         } else if iconMissing {
             message("exclamationmark.triangle.fill", "Manca l'icona",
                     "Metti Sonno Pieno sul quadrante, altrimenti la sveglia non funziona.")
-        } else if checking {
+        } else if checking && alarm <= .now {
             ProgressView("Controllo…")
         } else {
             TimelineView(.everyMinute) { context in
@@ -172,29 +182,41 @@ struct WatchView: View {
         }
     }
 
-    /// The time of the alarm comes from the iPhone with its latest confirmation.
+    /// Comes from the iPhone with its latest confirmation.
+    private var alarm: Date { Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.alarm)) }
+
     @ViewBuilder
     private func night(now: Date) -> some View {
-        let alarm = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.alarm))
         let minutes = Store.defaults.integer(forKey: Report.minutes)
-        if let onset, alarm > now {
+        if alarm > now {
+            let onset = alarm.addingTimeInterval(-Double(minutes) * 60)
             scene(MoonView.phase(onset: onset, alarm: alarm, now: now),
                   "Ancora \(sleepText(minutes: minutesLeft(until: alarm, from: now)))")
             HStack {
-                Text(Diary.time(onset))
+                hour(onset, "addormentato", .leading)
                 Spacer()
-                Text(Diary.time(alarm)).foregroundStyle(Color.moon)
+                hour(alarm, "sveglia", .trailing).foregroundStyle(Color.moon)
             }
-            .font(.headline)
+        } else if !Store.isReady {
+            scene(0, "Sveglia spenta")
+            Text("Controlla l'app sull'iPhone.").font(.footnote).foregroundStyle(.secondary)
         } else if let onset, alarm < onset {
             scene(MoonView.evening, Diary.time(onset))
-            Text("Ti sei addormentato a quest'ora.").font(.footnote).foregroundStyle(.secondary)
+            Text("Addormentato a quest'ora. Sveglia non ancora confermata.").font(.footnote).foregroundStyle(.secondary)
         } else if onset != nil, now.timeIntervalSince(alarm) < 4 * 3600 {
             scene(1, "Buongiorno")
         } else {
             scene(MoonView.evening, minutes > 0 ? "\(sleepText(minutes: minutes)) di sonno" : "Tutto pronto")
             Text("Puoi chiudere l'app e dormire.").font(.footnote).foregroundStyle(.secondary)
         }
+    }
+
+    private func hour(_ date: Date, _ name: String, _ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side) {
+            Text(Diary.time(date)).font(.headline)
+            Text(name).font(.caption2).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func scene(_ phase: Double, _ title: String) -> some View {

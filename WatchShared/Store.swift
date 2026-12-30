@@ -16,6 +16,9 @@ enum Store {
 
     static let appOpenedKey = "appOpened"
 
+    /// False when the iPhone said that no alarm can ring.
+    static var isReady: Bool { defaults.object(forKey: Report.ready) as? Bool ?? true }
+
     /// How many times each route woke us without the user touching anything.
     enum Counter: String {
         case system = "wakeCount"

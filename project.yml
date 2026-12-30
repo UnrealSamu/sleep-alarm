@@ -1,5 +1,6 @@
 name: SleepAlarm
 options:
+  developmentLanguage: it
   deploymentTarget:
     iOS: "26.1"
     watchOS: "26.0"
@@ -9,7 +10,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.10"
+    MARKETING_VERSION: "0.11"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   SleepAlarm:

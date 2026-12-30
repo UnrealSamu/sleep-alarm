@@ -29,15 +29,9 @@ final class PhonePulse {
     func start() async {
         let state = UIApplication.shared.isProtectedDataAvailable ? "sbloccato" : "bloccato"
         let withAudio = needsAudio
+        service.automationStarted()
         service.note("AVVIO AUTOMATICO \(withAudio ? "con" : "senza") audio, iPhone \(state)")
-        guard service.enabled else {
-            service.note("la sveglia automatica è spenta")
-            return
-        }
-        if service.isSettled {
-            service.note("la sveglia è già a posto")
-            return
-        }
+        if let reason = service.reasonNotToCall { return service.note(reason) }
         let began = Date.now
         holdInBackground()
         if withAudio {
@@ -62,6 +56,8 @@ final class PhonePulse {
         service.note(service.lastSync == before
             ? "ancora nessuna risposta dopo \(seconds) s, audio \(audio)"
             : "risposta ricevuta dopo \(seconds) s, audio \(audio)")
+        await service.finish()
+        if startedAt != nil, let reason = service.reasonNotToCall { stop(reason) }
     }
 
     /// Extra time from iOS, so that the call can leave. iOS ends it by itself.
@@ -90,10 +86,10 @@ final class PhonePulse {
 
     private func beat() {
         guard let startedAt else { return }
-        if !service.enabled { return stop("sveglia automatica spenta") }
-        if service.isSettled { return stop("sveglia a posto") }
+        if let reason = service.reasonNotToCall { return stop(reason) }
         if let alarm = service.alarmDate, alarm > startedAt, alarm <= .now { return stop("la sveglia è suonata") }
-        if Date.now.timeIntervalSince(startedAt) > 10 * 3600 { return stop("passate 10 ore") }
+        // An onset is looked for until 8:00: later calls would find nothing new.
+        if Date.now.timeIntervalSince(startedAt) > 4 * 3600 { return stop("passate 4 ore") }
         keepAlive()
         call()
     }
@@ -105,10 +101,10 @@ final class PhonePulse {
             service.note("chiamata al Watch non riuscita: collegamento spento")
             return
         }
-        let payload: [String: Any] = [
-            Report.poke: Date.now.timeIntervalSince1970,
-            Report.testUntil: service.testMode ? service.testUntil.timeIntervalSince1970 : 0,
-        ]
+        // With the status, because the context below replaces the one sent before.
+        var payload = PhoneLink.status(of: service)
+        payload[Report.poke] = Date.now.timeIntervalSince1970
+        payload[Report.testUntil] = service.testUntil.timeIntervalSince1970
         let waiting = session.outstandingUserInfoTransfers.contains { $0.userInfo[Report.poke] != nil }
         if waiting {
             // The previous call is still queued: try the other channel, which keeps only the latest.

@@ -15,7 +15,6 @@ final class WatchLink: NSObject, WCSessionDelegate {
     static let shared = WatchLink()
 
     func activate() {
-        guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
     }
@@ -33,10 +32,6 @@ final class WatchLink: NSObject, WCSessionDelegate {
     /// Returns only after the delivery (at most 10 seconds): a report still on its way
     /// when the app is suspended stays on the watch until the next wake.
     func send(_ night: NightResult) async {
-        guard WCSession.isSupported() else {
-            Diary.add("collegamento con l'iPhone non permesso qui")
-            return
-        }
         await settle()
         let session = WCSession.default
         guard session.activationState == .activated else {
@@ -48,16 +43,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
             Report.diary: Diary.recent,
         ]
         if let onset = night.onset { payload[Report.onset] = onset.timeIntervalSince1970 }
+        if let upTo = night.upTo { payload[Report.upTo] = upTo.timeIntervalSince1970 }
+        if let problem = night.problem { payload[Report.problem] = problem }
         let start = Date.now
         let confirmation = Confirmation()
         let transfer = session.transferUserInfo(payload)
         session.sendMessage(payload, replyHandler: { reply in
-            if let minutes = reply[Report.minutes] as? Int { Store.defaults.set(minutes, forKey: Report.minutes) }
-            if let alarm = reply[Report.alarm] as? Double, alarm != Store.defaults.double(forKey: Report.alarm) {
-                Store.defaults.set(alarm, forKey: Report.alarm)
-                // The icon on the watch face shows the time of the alarm.
-                WidgetCenter.shared.reloadAllTimelines()
-            }
+            Self.save(status: reply)
             confirmation.confirm()
         }, errorHandler: { _ in })
         while !confirmation.isReceived && transfer.isTransferring
@@ -74,7 +66,20 @@ final class WatchLink: NSObject, WCSessionDelegate {
         }
     }
 
+    /// What the iPhone says about the alarm. The icon shows it too, so it is redrawn
+    /// when something changes.
+    private static func save(status: [String: Any]) {
+        guard let ready = status[Report.ready] as? Bool, let alarm = status[Report.alarm] as? Double,
+              let minutes = status[Report.minutes] as? Int else { return }
+        let changed = ready != Store.isReady || alarm != Store.defaults.double(forKey: Report.alarm)
+        Store.defaults.set(ready, forKey: Report.ready)
+        Store.defaults.set(alarm, forKey: Report.alarm)
+        Store.defaults.set(minutes, forKey: Report.minutes)
+        if changed { WidgetCenter.shared.reloadAllTimelines() }
+    }
+
     private func received(_ payload: [String: Any]) {
+        Self.save(status: payload)
         guard let sent = payload[Report.poke] as? Double else { return }
         Store.defaults.set(payload[Report.testUntil] as? Double ?? 0, forKey: Report.testUntil)
         Diary.add("chiamata dall'iPhone, partita alle \(Diary.time(Date(timeIntervalSince1970: sent)))")

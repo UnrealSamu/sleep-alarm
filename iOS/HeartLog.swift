@@ -25,8 +25,6 @@ final class HeartLog {
         guard let data = UserDefaults.standard.data(forKey: nightsKey) else { return [] }
         return (try? JSONDecoder().decode([HeartNight].self, from: data)) ?? []
     }
-    /// The night on screen, once it is over.
-    private(set) var current: String?
 
     struct Point: Identifiable {
         let id: Int
@@ -131,7 +129,7 @@ final class HeartLog {
             .map { HeartSample(date: $0.date, value: $0.value) }
         let gaps = zip(samples, samples.dropFirst()).map { $1.date.timeIntervalSince($0.date) }
         // Named after the evening, also when falling asleep past midnight.
-        let id = onset.addingTimeInterval(-12 * 3600).formatted(.iso8601.year().month().day())
+        let id = AlarmPlanner().nightKey(for: onset)
         let night = HeartNight(
             id: id, movement: onset, heart: HeartAnalysis.onset(in: samples), apple: appleOnset(stages),
             samples: samples.count, longestGap: gaps.max() ?? 0)
@@ -139,7 +137,6 @@ final class HeartLog {
         updated.append(night)
         updated.sort { $0.id > $1.id }
         nights = Array(updated.prefix(60))
-        current = id
     }
 
     func comparison(_ night: HeartNight) -> String {

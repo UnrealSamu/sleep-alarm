@@ -3,6 +3,8 @@ import SwiftUI
 struct ContentView: View {
     @Bindable var service: AlarmService
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 38.0
 
     var body: some View {
         NavigationStack {
@@ -11,14 +13,19 @@ struct ContentView: View {
                 TimelineView(.everyMinute) { context in
                     VStack(spacing: 16) {
                         hero(now: context.date)
-                        if let warning = warning(now: context.date) { warningCard(warning) }
-                        if !service.isAuthorized {
+                        if let warning = service.warning(now: context.date) { warningCard(warning) }
+                        if service.isDenied {
+                            Button("Apri Impostazioni") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        } else if !service.isAuthorized {
                             Button("Consenti le sveglie") { service.requestAuthorization() }
                                 .buttonStyle(.borderedProminent)
                         }
                         settings
                         if let onset = service.onset, let alarm = service.alarmDate,
-                           alarm <= context.date, !isMorning(alarm, context.date),
+                           onset < alarm, alarm <= context.date, !isMorning(alarm, context.date),
                            context.date.timeIntervalSince(alarm) < 24 * 3600 {
                             lastNight(onset: onset, alarm: alarm)
                         }
@@ -54,7 +61,9 @@ struct ContentView: View {
 
     @ViewBuilder
     private func hero(now: Date) -> some View {
-        if let alarm = service.alarmDate, alarm > now {
+        if service.enabled && !service.isAuthorized {
+            scene(0, "Manca il permesso", "Senza, la sveglia non può suonare.")
+        } else if let alarm = service.alarmDate, alarm > now {
             let onset = service.onset ?? alarm.addingTimeInterval(-Double(service.minutes) * 60)
             scene(MoonView.phase(onset: onset, alarm: alarm, now: now),
                   "Ancora \(sleepText(minutes: minutesLeft(until: alarm, from: now)))",
@@ -65,6 +74,8 @@ struct ContentView: View {
             scene(1, "Buongiorno",
                   "Le tue \(sleepText(minutes: Int((alarm.timeIntervalSince(onset) / 60).rounded()))) sono complete.")
             times(onset: onset, alarm: alarm)
+        } else if service.enabled && service.isCancelled(now: now) {
+            scene(0, "Cancellata", "Non suonerà. Per rimetterla,\nspegni e riaccendi Sveglia automatica.")
         } else if service.enabled {
             scene(MoonView.evening, "\(sleepText(minutes: service.minutes)) di sonno",
                   "Addormentati quando vuoi,\nla sveglia si regola da sola.")
@@ -92,7 +103,7 @@ struct ContentView: View {
         VStack(spacing: 8) {
             MoonView(phase: phase).frame(width: 150).padding(.bottom, 20)
             Text(title)
-                .font(.system(size: 38, weight: .bold, design: .rounded))
+                .font(.system(size: titleSize, weight: .bold, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(text).foregroundStyle(.secondary)
@@ -108,11 +119,13 @@ struct ContentView: View {
                 Text(time(onset)).font(.system(.title, design: .rounded, weight: .bold))
                 Text("addormentato").font(.footnote).foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .combine)
             Spacer()
             VStack(alignment: .trailing) {
                 Text(time(alarm)).font(.system(.title, design: .rounded, weight: .bold)).foregroundStyle(Color.moon)
                 Text("sveglia").font(.footnote).foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .combine)
         }
         .padding(.horizontal)
         .padding(.bottom, 8)
@@ -150,14 +163,6 @@ struct ContentView: View {
             .card()
     }
 
-    private func warning(now: Date) -> String? {
-        guard service.enabled else { return nil }
-        guard let last = service.lastSync else { return "Apri l'app sul Watch per iniziare." }
-        guard now.timeIntervalSince(last) > 30 * 3600 else { return nil }
-        return "Il Watch non risponde da più di un giorno. Controlla che l'icona sia sul quadrante "
-            + "e che le automazioni siano attive."
-    }
-
     private func time(_ date: Date) -> String {
         date.formatted(date: .omitted, time: .shortened)
     }
@@ -167,6 +172,7 @@ struct ContentView: View {
 private struct DetailsView: View {
     @Bindable var service: AlarmService
     @State private var copied = false
+    @State private var askToCancel = false
     @State private var heart = HeartLog()
 
     var body: some View {
@@ -190,6 +196,10 @@ private struct DetailsView: View {
                 Button(copied ? "Copiato" : "Copia tutto") {
                     UIPasteboard.general.string = service.fullReport + heart.report
                     copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copied = false
+                    }
                 }
                 NavigationLink("Watch") { LogView(title: "Watch", lines: service.watchDiary) }
                 NavigationLink("iPhone") { LogView(title: "iPhone", lines: service.log) }
@@ -201,7 +211,14 @@ private struct DetailsView: View {
                 Text("Dati letti da Salute, solo per analisi. La sveglia non li usa.")
             }
             Section {
-                Button("Cancella le sveglie dell'app", role: .destructive) { service.cancelAll() }
+                Button("Cancella le sveglie dell'app", role: .destructive) { askToCancel = true }
+                    .confirmationDialog(
+                        "Cancellare le sveglie dell'app?", isPresented: $askToCancel, titleVisibility: .visible
+                    ) {
+                        Button("Cancella", role: .destructive) { service.cancelAll() }
+                    } message: {
+                        Text("Se la sveglia di stanotte è già impostata, non suonerà.")
+                    }
             }
         }
         .navigationTitle("Dettagli e prove")

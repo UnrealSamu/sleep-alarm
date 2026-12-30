@@ -5,6 +5,16 @@ import SwiftUI
 
 struct SleepAlarmMetadata: AlarmMetadata {}
 
+/// What the Watch found out.
+struct WatchReport {
+    var onset: Date?
+    var upTo: Date?
+    var sentAt: Date
+    var detail: String
+    var diary: String?
+    var problem: String?
+}
+
 /// The only code allowed to schedule or cancel alarms.
 @MainActor
 @Observable
@@ -20,6 +30,14 @@ final class AlarmService {
         /// Optional, so that data saved by older versions can still be read.
         var watchDiary: String?
         var testUntil: Date?
+        /// When the Watch sent the latest report used.
+        var lastSentAt: Date?
+        /// How far the movement was read when the current onset was confirmed.
+        var upTo: Date?
+        var watchProblem: String?
+        var problem: String?
+        var problemAt: Date?
+        var lastAutomation: Date?
     }
 
     private static let key = "stored"
@@ -34,19 +52,61 @@ final class AlarmService {
 
     var authorization = "non richiesta"
     var isAuthorized: Bool { authorization == "concessa" }
+    /// iOS asks only once: after a refusal only Settings can change it.
+    var isDenied: Bool { authorization == "negata" }
     var onset: Date? { data.onset }
     var alarmDate: Date? { data.night?.alarmDate }
-    var isManual: Bool { data.night?.manual ?? false }
     var lastSync: Date? { data.lastSync }
     var log: [String] { data.log }
 
-    /// The alarm is set and the onset can no longer be rejected: the detector
-    /// looks for a long awake period up to 110 minutes after it.
-    var isSettled: Bool {
-        guard let alarmDate, alarmDate > .now else { return false }
-        if isManual { return true }
-        guard let onset else { return false }
-        return Date.now.timeIntervalSince(onset) > 2 * 3600
+    private var duration: TimeInterval { Double(data.minutes) * 60 }
+
+    /// Why there is no need to call the Watch.
+    var reasonNotToCall: String? {
+        if !enabled { return "la sveglia automatica è spenta" }
+        if isCancelled(now: .now) { return "la sveglia di stanotte è stata cancellata" }
+        let settled = planner.isSettled(
+            onset: data.onset, upTo: data.upTo, alarm: alarmDate, duration: duration, now: .now)
+        return settled && !isAlarmMissing ? "la sveglia è già a posto" : nil
+    }
+
+    /// The user deleted the alarm of this night.
+    func isCancelled(now: Date) -> Bool {
+        data.night?.cancelled == true && data.night?.nightKey == planner.nightKey(for: now)
+    }
+
+    /// iOS no longer has the alarm that should still ring.
+    private var isAlarmMissing: Bool {
+        guard let id = data.alarmID, let alarmDate, alarmDate > .now,
+              let alarms = try? AlarmManager.shared.alarms else { return false }
+        return !alarms.contains { $0.id == id }
+    }
+
+    /// What the user should know or fix, the most useful thing first.
+    func warning(now: Date) -> String? {
+        guard enabled else { return alarmDate ?? now > now ? data.problem : nil }
+        guard isAuthorized else { return nil }
+        guard let lastSync else { return "Apri l'app sul Watch per iniziare." }
+        if let problem = data.watchProblem { return problem }
+        guard let lastAutomation = data.lastAutomation else {
+            return "Mancano le automazioni. In Comandi Rapidi creane due, alle 4:00 e alle 6:00, "
+                + "con l'azione Cerca la sveglia ed Esegui subito."
+        }
+        if let alarmDate, alarmDate > now { return nil }
+        if let problem = data.problem, let at = data.problemAt, now.timeIntervalSince(at) < 14 * 3600 {
+            return problem
+        }
+        if let night = planner.finishedNight(now: now), data.night?.nightKey != night {
+            let start = planner.windowStart(now: now)
+            let reason = lastAutomation < start
+                ? "le automazioni non sono partite. Controllale in Comandi Rapidi."
+                : lastSync < start
+                ? "il Watch non ha risposto. Di notte deve essere carico, al polso e vicino all'iPhone."
+                : "non ho trovato l'ora in cui ti sei addormentato."
+            return "Stanotte nessuna sveglia: \(reason)"
+        }
+        guard now.timeIntervalSince(lastSync) > 30 * 3600 else { return nil }
+        return "Il Watch non risponde da più di un giorno. Controlla che l'icona sia sul quadrante."
     }
 
     var watchDiary: [String] { data.watchDiary?.components(separatedBy: "\n") ?? [] }
@@ -68,7 +128,10 @@ final class AlarmService {
         get { data.minutes }
         set {
             data.minutes = newValue
-            replan()
+            enqueue { service in
+                await service.applyLatest()
+                service.changedByUser()
+            }
         }
     }
 
@@ -76,10 +139,15 @@ final class AlarmService {
         get { data.enabled }
         set {
             data.enabled = newValue
-            if newValue {
-                replan()
-            } else {
-                enqueue { await $0.cancelAutomatic() }
+            enqueue { service in
+                if newValue {
+                    // Switching it on again also brings back a deleted alarm.
+                    if service.data.night?.cancelled == true { service.data.night = nil }
+                    await service.applyLatest()
+                } else {
+                    service.cancelAutomatic()
+                }
+                service.changedByUser()
             }
         }
     }
@@ -103,9 +171,16 @@ final class AlarmService {
 
     var testUntil: Date { data.testUntil ?? .distantPast }
 
+    /// Tells the Watch, which shows the alarm too.
+    @ObservationIgnored var changedByUser: @MainActor () -> Void = {}
+
     init() {
         data = UserDefaults.standard.data(forKey: Self.key)
             .flatMap { try? JSONDecoder().decode(Stored.self, from: $0) } ?? Stored()
+        // Older versions only wrote the automations in the log.
+        if data.lastAutomation == nil, data.log.contains(where: { $0.contains("AVVIO AUTOMATICO") }) {
+            data.lastAutomation = .distantPast
+        }
         refreshAuthorization()
     }
 
@@ -124,30 +199,51 @@ final class AlarmService {
                 service.note("errore autorizzazione: \(error.localizedDescription)")
             }
             service.refreshAuthorization()
+            // An onset may have arrived while the permission was missing.
+            await service.applyLatest()
+            service.changedByUser()
         }
     }
 
     func refreshAuthorization() {
         switch AlarmManager.shared.authorizationState {
         case .authorized: authorization = "concessa"
-        case .denied: authorization = "negata (Impostazioni > Sonno Pieno)"
+        case .denied: authorization = "negata"
         case .notDetermined: authorization = "non richiesta"
         @unknown default: authorization = "sconosciuta"
         }
     }
 
-    /// Called for every report from the Watch.
-    @discardableResult
-    func receive(onset: Date?, detail: String, diary: String?) -> Task<Void, Never> {
-        data.lastSync = .now
-        if let diary { data.watchDiary = diary }
-        note("Watch: \(detail)",
-             alert: "Risposta del Watch RICEVUTA. \(detail.components(separatedBy: " | ").first ?? detail)")
-        return enqueue { service in
-            guard let onset else { return }
-            service.data.onset = onset
-            await service.apply(onset: onset)
+    func automationStarted() { data.lastAutomation = .now }
+
+    /// Waits until every report received so far has been used.
+    func finish() async { await last?.value }
+
+    /// Called for every report from the Watch, which sends each one twice and may
+    /// deliver an old one after a newer one: only newer ones are used.
+    func receive(_ report: WatchReport, route: String) async {
+        // A wrong clock must not block the reports that follow.
+        if let latest = data.lastSentAt, latest < .now.addingTimeInterval(60), report.sentAt <= latest {
+            if report.sentAt < latest { note("arrivato dopo uno più recente, non usato: \(report.detail) [\(route)]") }
+            return await finish()
         }
+        data.lastSentAt = report.sentAt
+        data.lastSync = .now
+        data.watchProblem = report.problem
+        if let diary = report.diary { data.watchDiary = diary }
+        let short = report.detail.components(separatedBy: " | ").first ?? report.detail
+        note("Watch: \(report.detail) [\(route)]", alert: "Risposta del Watch RICEVUTA. \(short)")
+        await enqueue { service in
+            if let onset = report.onset {
+                service.data.onset = onset
+                service.data.upTo = report.upTo
+                await service.apply(onset: onset)
+            } else if report.upTo != nil {
+                // The onset known so far may have been withdrawn. The alarm stays, for
+                // safety, but the Watch must be asked again.
+                service.data.upTo = nil
+            }
+        }.value
     }
 
     func testAlarm() {
@@ -168,11 +264,14 @@ final class AlarmService {
                     try AlarmManager.shared.cancel(id: alarm.id)
                 }
                 service.data.alarmID = nil
-                service.data.night = nil
+                if let night = service.data.night, let alarm = night.alarmDate, alarm > .now {
+                    service.data.night = NightState(nightKey: night.nightKey, cancelled: true)
+                }
                 service.note("tutte le sveglie dell'app cancellate")
             } catch {
                 service.note("errore cancellazione: \(error.localizedDescription)")
             }
+            service.changedByUser()
         }
     }
 
@@ -189,24 +288,29 @@ final class AlarmService {
         return task
     }
 
-    private func replan() {
-        enqueue { service in
-            guard let onset = service.data.onset else { return }
-            await service.apply(onset: onset)
-        }
+    private func applyLatest() async {
+        if let onset = data.onset { await apply(onset: onset) }
     }
 
     private func apply(onset: Date) async {
         guard data.enabled else { return }
-        let decision = planner.decide(
-            onset: onset, duration: Double(data.minutes) * 60, state: data.night, now: .now)
+        if isAlarmMissing {
+            note("iOS non ha più la sveglia: la imposto di nuovo")
+            data.night?.alarmDate = nil
+        }
+        let decision = planner.decide(onset: onset, duration: duration, state: data.night, now: .now)
         switch decision {
         case .schedule(let date):
             await schedule(date, night: planner.nightKey(for: onset))
         case .keep:
             break
         case .tooLate(let target):
-            note("dati arrivati troppo tardi: la sveglia era alle \(target.formatted(date: .omitted, time: .shortened))")
+            let time = target.formatted(date: .omitted, time: .shortened)
+            note("dati arrivati troppo tardi: la sveglia era alle \(time)")
+            // With a shorter sleep the time may be past while the alarm set before is still there.
+            if (alarmDate ?? .distantPast) <= .now {
+                warn("Sveglia non impostata: doveva suonare alle \(time), ma i dati del Watch sono arrivati dopo.")
+            }
         case .ignore(let reason):
             note("ignorato: \(reason)")
         }
@@ -218,12 +322,19 @@ final class AlarmService {
             let id = try await create(at: date, title: "Sveglia")
             let previous = data.alarmID
             data.alarmID = id
-            data.night = NightState(nightKey: night, alarmDate: date, manual: false)
+            data.night = NightState(nightKey: night, alarmDate: date)
+            data.problem = nil
             if let previous { try? AlarmManager.shared.cancel(id: previous) }
             note("sveglia impostata alle \(date.formatted(date: .omitted, time: .shortened))")
         } catch {
             note("ERRORE nel creare la sveglia: \(error.localizedDescription)")
+            warn("iOS non ha accettato la sveglia. Per stanotte usa quella dell'app Orologio.")
         }
+    }
+
+    private func warn(_ problem: String) {
+        data.problem = problem
+        data.problemAt = .now
     }
 
     private func create(at date: Date, title: LocalizedStringResource) async throws -> UUID {
@@ -236,11 +347,17 @@ final class AlarmService {
         return id
     }
 
-    private func cancelAutomatic() async {
-        guard let id = data.alarmID, data.night?.manual == false else { return }
-        try? AlarmManager.shared.cancel(id: id)
-        data.alarmID = nil
-        data.night = nil
-        note("automatismo disattivato, sveglia cancellata")
+    private func cancelAutomatic() {
+        guard let id = data.alarmID, let alarmDate, alarmDate > .now else { return }
+        do {
+            // Without the alarm in iOS there is nothing to cancel.
+            if !isAlarmMissing { try AlarmManager.shared.cancel(id: id) }
+            data.alarmID = nil
+            data.night = nil
+            note("automatismo disattivato, sveglia cancellata")
+        } catch {
+            note("errore cancellazione: \(error.localizedDescription)")
+            warn("La sveglia già impostata non si è cancellata. Usa Cancella le sveglie in Dettagli e prove.")
+        }
     }
 }

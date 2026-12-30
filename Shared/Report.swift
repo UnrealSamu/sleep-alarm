@@ -3,14 +3,20 @@ enum Report {
     static let onset = "onset"
     static let detail = "detail"
     static let sentAt = "sentAt"
+    /// The last minute of movement that was read.
+    static let upTo = "upTo"
+    /// Something the user must fix on the Watch, ready to be shown.
+    static let problem = "problem"
     /// The latest lines of the Watch diary, shown on the iPhone.
     static let diary = "diary"
     /// iPhone to Watch: when the iPhone asked the Watch to wake up.
     static let poke = "poke"
     /// iPhone to Watch: the test mode is on until this time (0 when off).
     static let testUntil = "testUntil"
-    /// iPhone to Watch, with the confirmation of a report: when the alarm rings
-    /// (0 when there is none) and how long to sleep. Only to be shown.
+    /// iPhone to Watch, with the confirmation of a report and after a change made by the
+    /// user: whether the automatic alarm can ring, when it rings (0 when there is none)
+    /// and how long to sleep. Only to be shown.
+    static let ready = "ready"
     static let alarm = "alarm"
     static let minutes = "minutes"
 }

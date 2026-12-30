@@ -7,6 +7,8 @@ import WidgetKit
 struct AlarmEntry: TimelineEntry {
     let date: Date
     var recording = true
+    /// The automatic alarm is on.
+    var ready = true
     /// The alarm still to come, as last confirmed by the iPhone.
     var alarm: Date?
     var phase = MoonView.evening
@@ -14,6 +16,7 @@ struct AlarmEntry: TimelineEntry {
     init(date: Date, recording: Bool = true) {
         self.date = date
         self.recording = recording
+        ready = Store.isReady
         let alarm = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.alarm))
         let minutes = Store.defaults.integer(forKey: Report.minutes)
         guard alarm > date, minutes > 0 else { return }
@@ -80,12 +83,12 @@ struct AlarmIcon: View {
 
     private var text: String {
         guard entry.recording else { return "apri" }
-        return entry.alarm.map(Diary.time) ?? "attivo"
+        return entry.alarm.map(Diary.time) ?? (entry.ready ? "attivo" : "spenta")
     }
 
     private var sentence: String {
         guard entry.recording else { return "Apri Sonno Pieno" }
-        return entry.alarm.map { "Sveglia \(Diary.time($0))" } ?? "Sonno attivo"
+        return entry.alarm.map { "Sveglia \(Diary.time($0))" } ?? (entry.ready ? "Sonno attivo" : "Sveglia spenta")
     }
 
     var body: some View {
@@ -106,6 +109,8 @@ struct AlarmIcon: View {
                 }
                 .padding(.horizontal, 3)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(sentence)
         }
     }
 

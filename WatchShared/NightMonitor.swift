@@ -10,7 +10,11 @@ extension CMSensorDataList: @retroactive Sequence {
 
 struct NightResult: Sendable {
     var onset: Date?
+    /// The last minute that was read.
+    var upTo: Date?
     var detail: String
+    /// Something the user must fix, shown on the iPhone.
+    var problem: String?
 }
 
 /// Keeps the accelerometer recording, turns it into one value per minute
@@ -32,7 +36,9 @@ actor NightMonitor {
             return NightResult(detail: "\(source): registrazione non disponibile")
         }
         if CMSensorRecorder.authorizationStatus() == .denied {
-            return NightResult(detail: "\(source): permesso movimento negato")
+            return NightResult(
+                detail: "\(source): permesso movimento negato",
+                problem: "Il Watch non può leggere il movimento. Consenti Movimento e fitness nelle sue Impostazioni.")
         }
         // Each call extends the recording; it continues while the app is suspended.
         recorder.recordAccelerometer(forDuration: 12 * 3600)
@@ -40,10 +46,12 @@ actor NightMonitor {
         let now = Date.now
         let windowStart = planner.windowStart(now: now)
         var progress = load()
-        progress.epochs.removeAll { $0.start < windowStart }
+        // From 8:00 to 20:00 there is nothing to look for: the movement is not read.
+        let windowEnd = windowStart.addingTimeInterval(AlarmPlanner.windowLength)
+        progress.epochs.removeAll { $0.start < windowStart || $0.start >= windowEnd }
 
         // New samples can take up to 3 minutes to become readable.
-        let end = floorToMinute(now.addingTimeInterval(-3 * 60))
+        let end = min(floorToMinute(now.addingTimeInterval(-3 * 60)), windowEnd)
         // Always resume after the last minute really read: samples that were not
         // available yet (for example right after a restart) must be asked for again.
         var from = max(progress.epochs.last?.start.addingTimeInterval(60) ?? windowStart, windowStart)
@@ -60,15 +68,14 @@ actor NightMonitor {
 
         let lastHour = progress.epochs.suffix(60).map(\.activity).sorted()
         let median = lastHour.isEmpty ? 0 : lastHour[lastHour.count / 2]
-        let onset = OnsetDetector().onset(
-            in: progress.epochs.filter { $0.start < windowStart.addingTimeInterval(12 * 3600) })
+        let onset = OnsetDetector().onset(in: progress.epochs)
         let found = onset.map { "addormentamento \(Diary.time($0))" } ?? "nessun addormentamento"
         let upTo = progress.epochs.last.map { "dati fino alle \(Diary.time($0.start))" } ?? "nessun dato"
         let seconds = String(format: "%.1f", Date.now.timeIntervalSince(now))
         let detail = "\(source): \(found), \(progress.epochs.count) min, \(upTo), "
             + "movimento mediano \(String(format: "%.4f", median)) g, "
             + "calcolo \(seconds) s\(from < end ? " (da finire)" : "")"
-        return NightResult(onset: onset, detail: detail)
+        return NightResult(onset: onset, upTo: progress.epochs.last?.start, detail: detail)
     }
 
     private func epochs(from: Date, to: Date) -> [Epoch] {
@@ -99,9 +106,8 @@ actor NightMonitor {
     }
 
     private func load() -> Progress {
-        // The previous version kept its data outside the shared storage.
-        let data = Store.defaults.data(forKey: key) ?? UserDefaults.standard.data(forKey: key)
-        return data.flatMap { try? JSONDecoder().decode(Progress.self, from: $0) } ?? Progress()
+        Store.defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(Progress.self, from: $0) } ?? Progress()
     }
 
     private func save(_ progress: Progress) {

@@ -10,18 +10,24 @@ public enum AlarmDecision: Equatable, Sendable {
 public struct NightState: Codable, Equatable, Sendable {
     public var nightKey: String
     public var alarmDate: Date?
-    public var manual: Bool
+    /// The user deleted the alarm of this night: it must not come back.
+    /// Optional, so that data saved by older versions can still be read.
+    public var cancelled: Bool?
 
-    public init(nightKey: String, alarmDate: Date? = nil, manual: Bool = false) {
+    public init(nightKey: String, alarmDate: Date? = nil, cancelled: Bool? = nil) {
         self.nightKey = nightKey
         self.alarmDate = alarmDate
-        self.manual = manual
+        self.cancelled = cancelled
     }
 }
 
 public struct AlarmPlanner: Sendable {
     public var calendar: Calendar
     public var minimumChange: TimeInterval = 120
+    /// The detector can reject an onset by looking at the 90 minutes after it.
+    public var settledAfter: TimeInterval = 2 * 3600
+    /// An onset is only looked for in the 12 hours from 20:00 to 8:00.
+    public static let windowLength: TimeInterval = 12 * 3600
 
     public init(calendar: Calendar = .current) {
         self.calendar = calendar
@@ -41,13 +47,27 @@ public struct AlarmPlanner: Sendable {
         return calendar.date(byAdding: .day, value: -1, to: today) ?? today
     }
 
+    /// The night that ended this morning, from 8:00 to 20:00; nil during the night.
+    public func finishedNight(now: Date) -> String? {
+        let start = windowStart(now: now)
+        return now.timeIntervalSince(start) >= Self.windowLength ? nightKey(for: start) : nil
+    }
+
+    /// True when nothing can change the alarm any more. What counts is how far the
+    /// movement was read (`upTo`), not how long ago the onset was.
+    public func isSettled(onset: Date?, upTo: Date?, alarm: Date?, duration: TimeInterval, now: Date) -> Bool {
+        guard let onset, let upTo, let alarm, alarm > now else { return false }
+        return upTo.timeIntervalSince(onset) > settledAfter
+            && abs(alarm.timeIntervalSince(onset.addingTimeInterval(duration))) < minimumChange
+    }
+
     public func decide(onset: Date, duration: TimeInterval, state: NightState?, now: Date) -> AlarmDecision {
         if now.timeIntervalSince(onset) > 20 * 3600 {
             return .ignore(reason: "dato di una notte precedente")
         }
         let target = onset.addingTimeInterval(duration)
         if let state, state.nightKey == nightKey(for: onset) {
-            if state.manual { return .ignore(reason: "sveglia manuale per questa notte") }
+            if state.cancelled == true { return .ignore(reason: "la sveglia di questa notte è stata cancellata") }
             if let current = state.alarmDate {
                 if current <= now { return .ignore(reason: "la sveglia di questa notte è già suonata") }
                 if abs(current.timeIntervalSince(target)) < minimumChange { return .keep }
