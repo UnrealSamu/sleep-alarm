@@ -7,8 +7,8 @@ Il Watch registra il movimento del polso e stima quando ti sei addormentato. L'i
 ## Come funziona di notte
 
 1. Alle 4:00 e alle 6:00 un'automazione di Comandi Rapidi avvia l'app iPhone in background.
-2. L'app chiama il Watch, che calcola l'ora di addormentamento e risponde. La risposta riavvia l'app iPhone, anche se arriva dopo molti minuti.
-3. L'app imposta la sveglia. Se dati più recenti spostano l'addormentamento, sposta anche la sveglia.
+2. L'app chiama il Watch, che calcola quando ti sei addormentato e risponde. La risposta riavvia l'app iPhone, anche se arriva dopo molti minuti.
+3. L'app imposta la sveglia. Se dati più recenti spostano l'inizio del sonno, sposta anche la sveglia.
 
 Le app possono essere chiuse su entrambi i dispositivi. L'icona sul quadrante invece è necessaria: senza, watchOS non dà all'app il tempo di lavorare.
 
@@ -32,7 +32,7 @@ Se manca qualcosa, la schermata principale lo dice. In *Dettagli e prove* ci son
 
 ## Limiti noti
 
-- L'addormentamento viene cercato solo tra le 20:00 e le 8:00.
+- L'inizio del sonno viene cercato solo tra le 20:00 e le 8:00.
 - Un sonnellino serale di circa un'ora e mezza o più può essere preso per l'inizio della notte.
 - Le soglie in `OnsetDetector.swift` sono state confrontate con Salute solo su poche notti.
 - Il battito viene raccolto solo per analisi: la sveglia non lo usa.

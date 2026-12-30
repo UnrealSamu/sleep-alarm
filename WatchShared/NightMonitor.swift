@@ -69,7 +69,7 @@ actor NightMonitor {
         let lastHour = progress.epochs.suffix(60).map(\.activity).sorted()
         let median = lastHour.isEmpty ? 0 : lastHour[lastHour.count / 2]
         let onset = OnsetDetector().onset(in: progress.epochs)
-        let found = onset.map { "addormentamento \(Diary.time($0))" } ?? "nessun addormentamento"
+        let found = onset.map { "sonno dalle \(Diary.time($0))" } ?? "sonno non ancora trovato"
         let upTo = progress.epochs.last.map { "dati fino alle \(Diary.time($0.start))" } ?? "nessun dato"
         let seconds = String(format: "%.1f", Date.now.timeIntervalSince(now))
         let detail = "\(source): \(found), \(progress.epochs.count) min, \(upTo), "

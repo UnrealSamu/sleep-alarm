@@ -178,6 +178,7 @@ struct WatchView: View {
         } else {
             TimelineView(.everyMinute) { context in
                 VStack(spacing: 6) { night(now: context.date) }
+                    .multilineTextAlignment(.center)
             }
         }
     }
@@ -190,33 +191,25 @@ struct WatchView: View {
         let minutes = Store.defaults.integer(forKey: Report.minutes)
         if alarm > now {
             let onset = alarm.addingTimeInterval(-Double(minutes) * 60)
-            scene(MoonView.phase(onset: onset, alarm: alarm, now: now),
-                  "Ancora \(sleepText(minutes: minutesLeft(until: alarm, from: now)))")
-            HStack {
-                hour(onset, "addormentato", .leading)
-                Spacer()
-                hour(alarm, "sveglia", .trailing).foregroundStyle(Color.moon)
-            }
+            MoonView(phase: MoonView.phase(onset: onset, alarm: alarm, now: now)).frame(width: 64)
+            Text(Diary.time(alarm))
+                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                .foregroundStyle(Color.moon)
+            Text("Sveglia tra \(sleepText(minutes: minutesLeft(until: alarm, from: now)))").font(.footnote)
+            Text("Sonno iniziato alle \(Diary.time(onset))").font(.footnote).foregroundStyle(.secondary)
         } else if !Store.isReady {
             scene(0, "Sveglia spenta")
             Text("Controlla l'app sull'iPhone.").font(.footnote).foregroundStyle(.secondary)
         } else if let onset, alarm < onset {
-            scene(MoonView.evening, Diary.time(onset))
-            Text("Addormentato a quest'ora. Sveglia non ancora confermata.").font(.footnote).foregroundStyle(.secondary)
+            scene(MoonView.evening, "In attesa")
+            Text("Sonno iniziato alle \(Diary.time(onset)). Sveglia non ancora confermata.")
+                .font(.footnote).foregroundStyle(.secondary)
         } else if onset != nil, now.timeIntervalSince(alarm) < 4 * 3600 {
             scene(1, "Buongiorno")
         } else {
             scene(MoonView.evening, minutes > 0 ? "\(sleepText(minutes: minutes)) di sonno" : "Tutto pronto")
             Text("Puoi chiudere l'app e dormire.").font(.footnote).foregroundStyle(.secondary)
         }
-    }
-
-    private func hour(_ date: Date, _ name: String, _ side: HorizontalAlignment) -> some View {
-        VStack(alignment: side) {
-            Text(Diary.time(date)).font(.headline)
-            Text(name).font(.caption2).foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private func scene(_ phase: Double, _ title: String) -> some View {

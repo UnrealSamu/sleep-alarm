@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 38.0
+    @ScaledMetric(relativeTo: .largeTitle) private var alarmSize = 64.0
 
     var body: some View {
         NavigationStack {
@@ -15,13 +16,11 @@ struct ContentView: View {
                         hero(now: context.date)
                         if let warning = service.warning(now: context.date) { warningCard(warning) }
                         if service.isDenied {
-                            Button("Apri Impostazioni") {
+                            mainButton("Apri Impostazioni") {
                                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                             }
-                            .buttonStyle(.borderedProminent)
                         } else if !service.isAuthorized {
-                            Button("Consenti le sveglie") { service.requestAuthorization() }
-                                .buttonStyle(.borderedProminent)
+                            mainButton("Consenti le sveglie") { service.requestAuthorization() }
                         }
                         settings
                         if let onset = service.onset, let alarm = service.alarmDate,
@@ -65,22 +64,21 @@ struct ContentView: View {
             scene(0, "Manca il permesso", "Senza, la sveglia non può suonare.")
         } else if let alarm = service.alarmDate, alarm > now {
             let onset = service.onset ?? alarm.addingTimeInterval(-Double(service.minutes) * 60)
-            scene(MoonView.phase(onset: onset, alarm: alarm, now: now),
-                  "Ancora \(sleepText(minutes: minutesLeft(until: alarm, from: now)))",
-                  "Puoi dormire tranquillo.")
-            times(onset: onset, alarm: alarm)
+            alarmSet(onset: onset, alarm: alarm, now: now)
         } else if let onset = service.onset, let alarm = service.alarmDate,
                   onset < alarm, isMorning(alarm, now) {
             scene(1, "Buongiorno",
                   "Le tue \(sleepText(minutes: Int((alarm.timeIntervalSince(onset) / 60).rounded()))) sono complete.")
             times(onset: onset, alarm: alarm)
         } else if service.enabled && service.isCancelled(now: now) {
-            scene(0, "Cancellata", "Non suonerà. Per rimetterla,\nspegni e riaccendi Sveglia automatica.")
+            scene(0, "Sveglia cancellata", "Non suonerà. Per rimetterla,\nspegni e riaccendi Sveglia automatica.")
         } else if service.enabled {
             scene(MoonView.evening, "\(sleepText(minutes: service.minutes)) di sonno",
-                  "Addormentati quando vuoi,\nla sveglia si regola da sola.")
+                  service.warning(now: now) == nil
+                      ? "Addormentati quando vuoi,\nla sveglia si regola da sola."
+                      : "Leggi l'avviso qui sotto.")
         } else {
-            scene(0, "Spenta", "Stanotte non suonerà.")
+            scene(0, "Sveglia spenta", "Stanotte non suonerà.")
         }
     }
 
@@ -88,7 +86,7 @@ struct ContentView: View {
         Canvas { context, size in
             let places: [(x: Double, y: Double, radius: Double)] = [
                 (0.12, 0.17, 1.4), (0.24, 0.29, 1), (0.85, 0.16, 1.2),
-                (0.90, 0.32, 1.5), (0.09, 0.40, 1.1), (0.76, 0.39, 1),
+                (0.90, 0.25, 1.5), (0.09, 0.34, 1.1), (0.76, 0.335, 1),
             ]
             for star in places {
                 let dot = CGRect(x: star.x * size.width, y: star.y * size.height,
@@ -97,6 +95,35 @@ struct ContentView: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    /// The time of the alarm comes first: it is what one looks for when half awake.
+    private func alarmSet(onset: Date, alarm: Date, now: Date) -> some View {
+        VStack(spacing: 8) {
+            MoonView(phase: MoonView.phase(onset: onset, alarm: alarm, now: now))
+                .frame(width: 150).padding(.bottom, 20)
+            Text(time(alarm))
+                .font(.system(size: alarmSize, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.moon)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text("Sveglia tra \(sleepText(minutes: minutesLeft(until: alarm, from: now)))")
+            Text("Sonno iniziato alle \(time(onset))").font(.footnote).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Dark text: white cannot be read on the colour of the moon.
+    private func mainButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).fontWeight(.semibold).foregroundStyle(Color(red: 0.05, green: 0.05, blue: 0.16))
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .padding(.bottom, 16)
     }
 
     private func scene(_ phase: Double, _ title: String, _ text: String) -> some View {
@@ -117,7 +144,7 @@ struct ContentView: View {
         HStack {
             VStack(alignment: .leading) {
                 Text(time(onset)).font(.system(.title, design: .rounded, weight: .bold))
-                Text("addormentato").font(.footnote).foregroundStyle(.secondary)
+                Text("inizio sonno").font(.footnote).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
             Spacer()
@@ -141,26 +168,27 @@ struct ContentView: View {
             Toggle("Sveglia automatica", isOn: $service.enabled)
             Divider()
             Stepper(value: $service.minutes, in: 240...720, step: 15) {
-                LabeledContent("Quanto dormire", value: sleepText(minutes: service.minutes))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Quanto dormire")
+                    Text(sleepText(minutes: service.minutes)).foregroundStyle(.secondary)
+                }
             }
         }
         .card()
     }
 
     private func lastNight(onset: Date, alarm: Date) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Ultima notte").font(.headline)
-            LabeledContent("Addormentato", value: time(onset))
-            LabeledContent("Sveglia", value: time(alarm))
-        }
-        .card()
+        LabeledContent("Ultima notte", value: "\(time(onset)) – \(time(alarm))").card()
     }
 
     private func warningCard(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(Color.moon)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .card()
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 
     private func time(_ date: Date) -> String {

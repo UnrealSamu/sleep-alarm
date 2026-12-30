@@ -150,9 +150,9 @@ struct HeartView: View {
                                 .foregroundStyle(.pink)
                         }
                         if let onset = heart.onset {
-                            RuleMark(x: .value("Addormentato", onset))
+                            RuleMark(x: .value("Inizio sonno", onset))
                                 .foregroundStyle(Color.moon)
-                                .annotation(position: .top) { Text("addormentato").font(.caption2) }
+                                .annotation(position: .top) { Text("inizio sonno").font(.caption2) }
                         }
                     }
                     .chartYScale(domain: .automatic(includesZero: false))

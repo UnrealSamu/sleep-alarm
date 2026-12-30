@@ -95,8 +95,8 @@ final class HeartLog {
         let apple = appleOnset(stages)
         let gaps = zip(points, points.dropFirst()).map { $1.date.timeIntervalSince($0.date) }
         facts = [
-            Fact(name: "Addormentato (app)", value: onset.map { time($0) } ?? "-"),
-            Fact(name: "Addormentato (Apple)", value: apple.map { time($0) } ?? "-"),
+            Fact(name: "Inizio sonno (app)", value: onset.map { time($0) } ?? "-"),
+            Fact(name: "Inizio sonno (Apple)", value: apple.map { time($0) } ?? "-"),
             Fact(name: "Misure", value: "\(points.count)"),
             Fact(name: "Pausa più lunga", value: "\(Int((gaps.max() ?? 0) / 60)) min"),
         ]
