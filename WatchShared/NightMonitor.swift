@@ -1,6 +1,7 @@
 import CoreMotion
 import Foundation
 import SleepCore
+import WatchKit
 
 extension CMSensorDataList: @retroactive Sequence {
     public func makeIterator() -> NSFastEnumerationIterator {
@@ -55,9 +56,11 @@ actor NightMonitor {
     private let planner = AlarmPlanner()
     private let key = "progress"
     private let morningKey = "morning"
+    private let batteryKey = "battery"
 
     /// `limit` is how many seconds may be spent reading; the rest is read next time.
-    func run(source: String, limit: TimeInterval) -> NightResult {
+    func run(source: String, limit: TimeInterval) async -> NightResult {
+        let battery = await Self.battery()
         guard CMSensorRecorder.isAccelerometerRecordingAvailable() else {
             return NightResult(detail: "\(source): registrazione non disponibile")
         }
@@ -71,6 +74,7 @@ actor NightMonitor {
 
         let now = Date.now
         let windowStart = planner.windowStart(now: now)
+        let checks = remember(battery, since: windowStart)
         var progress = load()
         // From 8:00 to 20:00 there is nothing to look for: the movement is not read.
         let windowEnd = windowStart.addingTimeInterval(AlarmPlanner.windowLength)
@@ -97,16 +101,43 @@ actor NightMonitor {
         }
         if unsaved > 0 { save(progress) }
 
+        let charges = ChargeFinder().charges(in: progress.epochs, checks: checks)
         let lastHour = progress.epochs.suffix(60).map(\.activity).sorted()
         let median = lastHour.isEmpty ? 0 : lastHour[lastHour.count / 2]
-        let onset = OnsetDetector().onset(in: progress.epochs)
+        let onset = OnsetDetector().onset(in: progress.epochs, charging: charges)
         let found = onset.map { "sonno dalle \(Diary.time($0))" } ?? "sonno non ancora trovato"
         let upTo = progress.epochs.last.map { "dati fino alle \(Diary.time($0.start))" } ?? "nessun dato"
         let seconds = String(format: "%.1f", Date.now.timeIntervalSince(now))
-        let detail = "\(source): \(found), \(progress.epochs.count) min, \(upTo), "
+        let charged = charges.last.map { charge in
+            // Without a real end the watch is still on the charger.
+            let end = charge.end > now ? "in corso" : "fino alle \(Diary.time(charge.end))"
+            return "ricarica esclusa \(end), "
+        } ?? ""
+        let detail = "\(source): \(found), \(charged)\(progress.epochs.count) min, \(upTo), "
             + "movimento mediano \(String(format: "%.4f", median)) g, "
             + "calcolo \(seconds) s\(from < end ? " (da finire)" : "")"
         return NightResult(onset: onset, upTo: progress.epochs.last?.start, detail: detail)
+    }
+
+    /// Nil when watchOS does not tell.
+    @MainActor
+    private static func battery() -> BatteryCheck? {
+        let device = WKInterfaceDevice.current()
+        device.isBatteryMonitoringEnabled = true
+        guard device.batteryState != .unknown, device.batteryLevel >= 0 else { return nil }
+        return BatteryCheck(
+            date: .now, charging: device.batteryState != .unplugged, level: Int((device.batteryLevel * 100).rounded()))
+    }
+
+    /// Adds the latest check to those of this night and of the 2 hours before it.
+    private func remember(_ check: BatteryCheck?, since windowStart: Date) -> [BatteryCheck] {
+        var checks = Store.defaults.data(forKey: batteryKey)
+            .flatMap { try? JSONDecoder().decode([BatteryCheck].self, from: $0) } ?? []
+        checks.removeAll { $0.date < windowStart.addingTimeInterval(-2 * 3600) }
+        if let check { checks.append(check) }
+        checks.sort { $0.date < $1.date }
+        Store.defaults.set(try? JSONEncoder().encode(checks), forKey: batteryKey)
+        return checks
     }
 
     /// The minutes from the onset to the alarm, for the picture of the night. After 8:00

@@ -35,6 +35,7 @@ Se manca qualcosa, la schermata principale lo dice. In *Dettagli* ci sono le pro
 ## Limiti noti
 
 - L'inizio del sonno viene cercato solo tra le 20:00 e le 8:00.
+- Il tempo in carica non conta come sonno. Una ricarica molto breve può però sfuggire, se il Watch non viene controllato in quel momento e la batteria sale di meno del 2%.
 - Un sonnellino serale di circa un'ora e mezza o più può essere preso per l'inizio della notte.
 - Le soglie in `OnsetDetector.swift` sono state confrontate con Salute solo su poche notti.
 - Il battito viene raccolto solo per analisi: la sveglia non lo usa.
