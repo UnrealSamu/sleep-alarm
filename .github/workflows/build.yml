@@ -39,3 +39,46 @@ jobs:
         with:
           name: SleepAlarm-ipa
           path: SleepAlarm.ipa
+  # Apre davvero l'app del Watch: compilare non basta a sapere che parte.
+  watch:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Genera il progetto Xcode
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Compila per il simulatore
+        run: |
+          xcodebuild -project SleepAlarm.xcodeproj -target SleepAlarmWatch -configuration Release \
+            -sdk watchsimulator ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SYMROOT="$PWD/simbuild" OBJROOT="$PWD/simobj" \
+            CODE_SIGNING_ALLOWED=NO build | tail -40
+          test -d simbuild/Release-watchsimulator/SleepAlarmWatch.app
+      - name: Apri l'app e controlla che resti aperta
+        run: |
+          APP=simbuild/Release-watchsimulator/SleepAlarmWatch.app
+          ID=it.sleepalarm.app.watchkitapp
+          xcrun simctl list devices available
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "watchOS" in k for x in d[k]][-1])')
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE"
+          xcrun simctl install "$DEVICE" "$APP"
+          PID=$(xcrun simctl launch "$DEVICE" "$ID" | awk '{print $NF}')
+          echo "PID $PID"
+          sleep 25
+          xcrun simctl io "$DEVICE" screenshot watch.png || true
+          if ! ps -p "$PID"; then
+            echo "L'app si e' chiusa"
+            sleep 10
+            cat ~/Library/Logs/DiagnosticReports/SleepAlarmWatch*.ips || true
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-simulatore
+          path: watch.png
+          if-no-files-found: ignore

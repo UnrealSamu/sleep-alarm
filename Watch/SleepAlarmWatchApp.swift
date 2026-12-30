@@ -7,9 +7,12 @@ import WidgetKit
 enum Refresh {
     static let nextKey = "nextWake"
 
+    /// Shorter after the alarm, until the summary of the night has been sent.
+    private static var interval: TimeInterval { Morning.isWaiting(now: .now) ? 5 * 60 : 15 * 60 }
+
     /// watchOS decides when (and whether) to actually run this.
     static func schedule() {
-        let date = Date.now.addingTimeInterval(15 * 60)
+        let date = Date.now.addingTimeInterval(interval)
         UserDefaults.standard.set(date, forKey: nextKey)
         WKApplication.shared().scheduleBackgroundRefresh(
             withPreferredDate: date,
@@ -27,7 +30,11 @@ enum Refresh {
     /// Running for another reason must not push back a wake that is still due.
     static func scheduleIfNeeded() {
         if let next = UserDefaults.standard.object(forKey: nextKey) as? Date {
-            if next > .now { return }
+            if next > .now {
+                // The alarm has just been stopped: the wake asked before it is too far away.
+                if next.timeIntervalSinceNow > interval + 60 { schedule() }
+                return
+            }
             Diary.add("il risveglio delle \(Diary.time(next)) non era ancora arrivato")
         }
         schedule()
@@ -125,8 +132,9 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
         let idle = source == "sfondo" && (10..<20).contains(Calendar.current.component(.hour, from: .now))
         let work = Task {
             if idle {
-                // Only to keep the recording going.
-                _ = await NightMonitor.shared.run(source: source, limit: 8)
+                // Keeps the recording going; the wearer may also have just got up.
+                let night = await NightMonitor.shared.run(source: source, limit: 8)
+                await Morning.shared.check(night)
                 return task.setTaskCompletedWithSnapshot(false)
             }
             await WatchLink.shared.settle()
@@ -134,6 +142,7 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
                 TestAlerts.shared.post("Watch", "Mi sono SVEGLIATO (\(source)), ora rispondo all'iPhone")
             }
             let night = await Check.run(source: source, limit: 8)
+            await Morning.shared.check(night)
             if source == "iPhone" { await Check.sendMoves(of: night) }
             task.setTaskCompletedWithSnapshot(false)
         }
@@ -165,6 +174,7 @@ struct WatchView: View {
     @State private var checking = true
     @State private var iconMissing = false
     @State private var diary = ""
+    @State private var summary = Morning.saved
     @Environment(\.scenePhase) private var scenePhase
 
     private var motionDenied: Bool { CMSensorRecorder.authorizationStatus() == .denied }
@@ -192,6 +202,8 @@ struct WatchView: View {
         } else if iconMissing {
             message("exclamationmark.triangle.fill", "Manca l'icona",
                     "Metti Sonno Pieno sul quadrante, altrimenti la sveglia non funziona.")
+        } else if let summary, Morning.isCurrent(summary, now: .now) {
+            SummaryView(summary: summary, alarm: alarm)
         } else if checking && alarm <= .now {
             ProgressView("Controllo…")
         } else {
@@ -279,6 +291,7 @@ struct WatchView: View {
 
     private func reloadDiary() {
         diary = Store.defaults.string(forKey: Diary.key) ?? ""
+        summary = Morning.saved
     }
 
     private func refresh() async {
@@ -287,13 +300,15 @@ struct WatchView: View {
         checking = true
         let night = await Check.run(source: "app aperta", limit: 120)
         onset = night.onset
+        await Morning.shared.check(night)
+        summary = Morning.saved
         iconMissing = await Check.iconCount() == 0
         checking = false
         // Starts the icon's own cycle of updates.
         Store.defaults.set(Date.now, forKey: Store.appOpenedKey)
         WidgetCenter.shared.reloadAllTimelines()
         reloadDiary()
-        // For the test mode, which is turned on from the iPhone. Asked only once by watchOS.
+        // For the summary of the night and the test mode. Asked only once by watchOS.
         _ = await TestAlerts.shared.askPermission()
         await Check.sendMoves(of: night)
     }

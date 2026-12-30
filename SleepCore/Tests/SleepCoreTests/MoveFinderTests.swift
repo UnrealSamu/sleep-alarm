@@ -62,6 +62,14 @@ final class MoveFinderTests: XCTestCase {
         XCTAssertEqual(kinds(epochs, walks: stretches), [.up])
     }
 
+    /// Found on the Watch on 30 December 2026: a minute of 6:58 after one of 7:25 closed the app.
+    func testMinutesOutOfOrder() {
+        let epochs = [minute(27, faceUp, activity: 0.2), minute(0, faceUp, activity: 0.2),
+                      minute(1, faceUp, activity: 0.2), minute(27, faceUp, activity: 0.2)]
+        XCTAssertEqual(epochs.ordered().map(\.start), [0, 1, 27].map { minute($0, nil).start })
+        XCTAssertEqual(MoveFinder().activeStretches(in: epochs).map(\.duration), [120, 60])
+    }
+
     /// Minutes saved before version 0.14 have no position.
     func testReadsMinutesOfOlderVersions() throws {
         let old = try JSONDecoder().decode(Epoch.self, from: Data(#"{"start":0,"activity":0.01}"#.utf8))
