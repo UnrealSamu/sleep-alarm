@@ -1,0 +1,30 @@
+name: symbolicate
+on:
+  push:
+    paths: [.github/workflows/symbolicate.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  atos:
+    runs-on: macos-26
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SleepAlarm-ipa
+          run-id: 52797189819
+          github-token: ${{ github.token }}
+      - run: |
+          unzip -q SleepAlarm.ipa
+          BIN=Payload/SleepAlarm.app/Watch/SleepAlarmWatch.app/SleepAlarmWatch
+          dwarfdump --uuid "$BIN"
+          BASE=$(otool -arch arm64_32 -l "$BIN" | awk '/segname __TEXT/{f=1} f&&/vmaddr/{print $2; exit}')
+          echo "base $BASE"
+          for o in 0x396e0 0x36878 0x20244 0x195ad 0x18cb9 0x21389; do
+            A=$(printf '0x%x' $((BASE + o - 4)))
+            echo "== $o"; xcrun atos -arch arm64_32 -o "$BIN" "$A"
+          done
+          for o in 0x396e0 0x36878 0x20244; do
+            echo "== calls before $o"
+            xcrun otool -arch arm64_32 -tV "$BIN" | grep -B 30 -A 3 -i "^$(printf '%08x' $((BASE + o)))" || true
+          done
