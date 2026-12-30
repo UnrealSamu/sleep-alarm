@@ -71,6 +71,16 @@ final class PhonePulse {
         call()
     }
 
+    /// The alarm was stopped: the Watch starts looking for the moment the user gets up.
+    func alarmStopped() async {
+        service.note("sveglia fermata")
+        holdInBackground()
+        for _ in 0..<50 where WCSession.default.activationState != .activated {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        call()
+    }
+
     /// Extra time from iOS, so that the call can leave. iOS ends it by itself.
     private func holdInBackground() {
         var token = UIBackgroundTaskIdentifier.invalid

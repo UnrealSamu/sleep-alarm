@@ -36,4 +36,26 @@ enum Steps {
         }
         return withExtendedLifetime(pedometer) { answers.found }
     }
+
+    /// Known at once, while the movement can be read only after 3 minutes. 0 when unknown.
+    static func count(from: Date, to: Date) async -> Int {
+        guard CMPedometer.isStepCountingAvailable(), from < to else { return 0 }
+        let pedometer = CMPedometer()
+        let total = Total()
+        pedometer.queryPedometerData(from: from, to: to) { data, _ in
+            total.set(data?.numberOfSteps.intValue ?? 0)
+        }
+        for _ in 0..<30 where total.value == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return withExtendedLifetime(pedometer) { total.value ?? 0 }
+    }
+
+    private final class Total: @unchecked Sendable {
+        private let lock = NSLock()
+        private var steps: Int?
+
+        func set(_ steps: Int) { lock.withLock { self.steps = steps } }
+        var value: Int? { lock.withLock { steps } }
+    }
 }

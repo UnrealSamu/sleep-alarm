@@ -53,8 +53,17 @@ public struct MoveFinder: Sendable {
 
     /// The stretches worth asking the pedometer about.
     public func activeStretches(in epochs: [Epoch]) -> [DateInterval] {
+        stretches(of: epochs.filter { $0.activity >= stillThreshold })
+    }
+
+    public func stillStretches(in epochs: [Epoch]) -> [DateInterval] {
+        stretches(of: epochs.filter { $0.activity < stillThreshold })
+    }
+
+    /// Minutes in a row become one stretch.
+    private func stretches(of epochs: [Epoch]) -> [DateInterval] {
         var result: [DateInterval] = []
-        for epoch in epochs where epoch.activity >= stillThreshold {
+        for epoch in epochs {
             let end = epoch.start.addingTimeInterval(60)
             if let last = result.last, epoch.start.timeIntervalSince(last.end) < 30 {
                 result[result.count - 1] = DateInterval(start: last.start, end: end)

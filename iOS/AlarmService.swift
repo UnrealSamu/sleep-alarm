@@ -381,8 +381,9 @@ final class AlarmService {
         let alert = AlarmPresentation.Alert(title: title, secondaryButton: nil, secondaryButtonBehavior: nil)
         let attributes = AlarmAttributes<SleepAlarmMetadata>(
             presentation: AlarmPresentation(alert: alert), metadata: SleepAlarmMetadata(), tintColor: .indigo)
-        let configuration = AlarmManager.AlarmConfiguration.alarm(schedule: .fixed(date), attributes: attributes)
         let id = UUID()
+        let configuration = AlarmManager.AlarmConfiguration.alarm(
+            schedule: .fixed(date), attributes: attributes, stopIntent: StopAlarmIntent(alarmID: id.uuidString))
         _ = try await AlarmManager.shared.schedule(id: id, configuration: configuration)
         return id
     }

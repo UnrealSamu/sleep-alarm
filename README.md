@@ -12,6 +12,8 @@ Il Watch registra il movimento del polso e stima quando ti sei addormentato. L'i
 
 Al mattino la schermata principale mostra la notte in pochi secondi. I movimenti arrivano dal Watch in un invio separato, dopo quello della sveglia, che non li aspetta mai: le alzate vengono dai passi, l'angolo del braccio è misurato, le girate sono una stima e il lato è scelto dall'app.
 
+Quando ti alzi, il Watch manda il resoconto della notte: ore di sonno, alzate, girate (stima) e tratto più lungo da fermo. Dopo la sveglia bastano pochi passi. Prima della sveglia devi restare in piedi circa 15 minuti, così il bagno di notte non conta. L'avviso arriva quando watchOS risveglia l'app, di solito entro 15-30 minuti. Se fermi la sveglia con il suo tasto, l'iPhone chiama subito il Watch per accorciare l'attesa.
+
 Le app possono essere chiuse su entrambi i dispositivi. L'icona sul quadrante invece è necessaria: senza, watchOS non dà all'app il tempo di lavorare.
 
 L'avvio tra le 5:00 e le 8:00 usa ancora un audio muto e ripete la chiamata ogni 15 minuti. È la riserva dell'avvio delle 4:00, che non lo usa.
@@ -27,7 +29,7 @@ Serve WatchBridge, che installa anche l'app del Watch. Il workflow *watchbridge*
 ## Preparare
 
 1. iPhone: apri l'app e consenti le sveglie.
-2. Watch: apri l'app, consenti il movimento e metti l'icona sul quadrante, anche su quello usato di notte.
+2. Watch: apri l'app, consenti il movimento e le notifiche, e metti l'icona sul quadrante, anche su quello usato di notte.
 3. Comandi Rapidi: crea due automazioni, alle 4:00 e alle 6:00, con l'azione *Cerca la sveglia* ed *Esegui subito*.
 
 Se manca qualcosa, la schermata principale lo dice. In *Dettagli* ci sono le prove e il registro (*Copia tutto*).
@@ -38,4 +40,5 @@ Se manca qualcosa, la schermata principale lo dice. In *Dettagli* ci sono le pro
 - Il tempo in carica non conta come sonno. Una ricarica molto breve può però sfuggire, se il Watch non viene controllato in quel momento e la batteria sale di meno del 2%.
 - Un sonnellino serale di circa un'ora e mezza o più può essere preso per l'inizio della notte.
 - Le soglie in `OnsetDetector.swift` sono state confrontate con Salute solo su poche notti.
+- Il resoconto non conosce le fasi del sonno né i momenti in cui eri sveglio ma fermo. Se ti alzi per più di 15 minuti e poi torni a letto, può arrivare prima del tempo: ne arriva uno solo per notte.
 - Il battito viene raccolto solo per analisi: la sveglia non lo usa.
