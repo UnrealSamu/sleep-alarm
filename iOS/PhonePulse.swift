@@ -12,6 +12,7 @@ final class PhonePulse {
     private var player: AVAudioPlayer?
     private var timer: Timer?
     private var startedAt: Date?
+    private var lastAsked = Date.distantPast
     private var observers: [NSObjectProtocol] = []
 
     init(service: AlarmService) {
@@ -58,6 +59,16 @@ final class PhonePulse {
             : "risposta ricevuta dopo \(seconds) s, audio \(audio)")
         await service.finish()
         if startedAt != nil, let reason = service.reasonNotToCall { stop(reason) }
+    }
+
+    /// The app was opened in the morning: asks for the movements up to the alarm.
+    func askForMoves() async {
+        guard service.needsMoves, Date.now.timeIntervalSince(lastAsked) > 60 else { return }
+        lastAsked = .now
+        for _ in 0..<50 where WCSession.default.activationState != .activated {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        call()
     }
 
     /// Extra time from iOS, so that the call can leave. iOS ends it by itself.

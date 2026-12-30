@@ -10,6 +10,8 @@ Il Watch registra il movimento del polso e stima quando ti sei addormentato. L'i
 2. L'app chiama il Watch, che calcola quando ti sei addormentato e risponde. La risposta riavvia l'app iPhone, anche se arriva dopo molti minuti.
 3. L'app imposta la sveglia. Se dati più recenti spostano l'inizio del sonno, sposta anche la sveglia.
 
+Al mattino la schermata principale mostra la notte in pochi secondi. I movimenti arrivano dal Watch in un invio separato, dopo quello della sveglia, che non li aspetta mai: le alzate vengono dai passi, l'angolo del braccio è misurato, le girate sono una stima e il lato è scelto dall'app.
+
 Le app possono essere chiuse su entrambi i dispositivi. L'icona sul quadrante invece è necessaria: senza, watchOS non dà all'app il tempo di lavorare.
 
 L'avvio tra le 5:00 e le 8:00 usa ancora un audio muto e ripete la chiamata ogni 15 minuti. È la riserva dell'avvio delle 4:00, che non lo usa.

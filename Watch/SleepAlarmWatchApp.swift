@@ -1,4 +1,5 @@
 import CoreMotion
+import SleepCore
 import SwiftUI
 import WatchKit
 import WidgetKit
@@ -46,6 +47,23 @@ enum Check {
         Diary.add(night.detail)
         await WatchLink.shared.send(night)
         return night
+    }
+
+    /// The movements for the picture on the iPhone. Always after the report: the alarm
+    /// must never wait for them.
+    static func sendMoves(of night: NightResult) async {
+        guard let onset = night.onset, !Task.isCancelled else { return }
+        let alarm = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.alarm))
+        let end = alarm > onset ? alarm : onset.addingTimeInterval(12 * 3600)
+        let epochs = await NightMonitor.shared.sleep(from: onset, to: end, limit: 4)
+        guard let last = epochs.last, !Task.isCancelled else { return }
+        let finder = MoveFinder()
+        let walks = await Steps.walks(among: finder.activeStretches(in: epochs))
+        let moves = finder.moves(in: epochs, walks: walks)
+        WatchLink.shared.send(NightMoves(onset: onset, upTo: last.start, moves: Array(moves.suffix(200))))
+        func count(_ kind: NightMove.Kind) -> Int { moves.filter { $0.kind == kind }.count }
+        Diary.add("movimenti fino alle \(Diary.time(last.start)): girato \(count(.turn)), "
+            + "braccio alzato \(count(.lift)), in piedi \(count(.up))")
     }
 
     /// How many of our icons are on the watch face; nil when watchOS does not tell.
@@ -115,7 +133,8 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
             if Store.defaults.double(forKey: Report.testUntil) > Date.now.timeIntervalSince1970 {
                 TestAlerts.shared.post("Watch", "Mi sono SVEGLIATO (\(source)), ora rispondo all'iPhone")
             }
-            await Check.run(source: source, limit: 8)
+            let night = await Check.run(source: source, limit: 8)
+            if source == "iPhone" { await Check.sendMoves(of: night) }
             task.setTaskCompletedWithSnapshot(false)
         }
         task.expirationHandler = {
@@ -266,7 +285,8 @@ struct WatchView: View {
         Store.defaults.set(Date.now, forKey: Store.appOpenedKey)
         Refresh.scheduleIfNeeded()
         checking = true
-        onset = await Check.run(source: "app aperta", limit: 120).onset
+        let night = await Check.run(source: "app aperta", limit: 120)
+        onset = night.onset
         iconMissing = await Check.iconCount() == 0
         checking = false
         // Starts the icon's own cycle of updates.
@@ -275,5 +295,6 @@ struct WatchView: View {
         reloadDiary()
         // For the test mode, which is turned on from the iPhone. Asked only once by watchOS.
         _ = await TestAlerts.shared.askPermission()
+        await Check.sendMoves(of: night)
     }
 }

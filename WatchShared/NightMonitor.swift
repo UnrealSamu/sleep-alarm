@@ -26,9 +26,35 @@ actor NightMonitor {
         var epochs: [Epoch] = []
     }
 
+    /// Running sums of one minute.
+    private struct Sums {
+        var n = 0.0, sum = 0.0, squares = 0.0
+        var x = 0.0, y = 0.0, z = 0.0
+        /// The second being read: its mean shows how high the forearm is.
+        private var sx = 0.0, sy = 0.0, sz = 0.0, count = 0
+        private(set) var peak = 0
+
+        mutating func add(x ax: Double, y ay: Double, z az: Double, magnitude: Double) {
+            n += 1
+            sum += magnitude
+            squares += magnitude * magnitude
+            x += ax
+            y += ay
+            z += az
+            sx += ax
+            sy += ay
+            sz += az
+            count += 1
+            guard count == 50 else { return }
+            peak = max(peak, Posture.tilt(x: sx, length: (sx * sx + sy * sy + sz * sz).squareRoot()))
+            (sx, sy, sz, count) = (0, 0, 0, 0)
+        }
+    }
+
     private let recorder = CMSensorRecorder()
     private let planner = AlarmPlanner()
     private let key = "progress"
+    private let morningKey = "morning"
 
     /// `limit` is how many seconds may be spent reading; the rest is read next time.
     func run(source: String, limit: TimeInterval) -> NightResult {
@@ -56,15 +82,20 @@ actor NightMonitor {
         // available yet (for example right after a restart) must be asked for again.
         var from = max(progress.epochs.last?.start.addingTimeInterval(60) ?? windowStart, windowStart)
 
+        var unsaved = 0
         while from < end && !Task.isCancelled && Date.now.timeIntervalSince(now) < limit {
             let to = min(from.addingTimeInterval(10 * 60), end)
             let new = autoreleasepool { epochs(from: from, to: to) }
-            if !new.isEmpty {
-                progress.epochs += new
+            progress.epochs += new
+            unsaved += new.count
+            // Not at every step: with a whole night to read, saving takes time too.
+            if unsaved >= 30 {
                 save(progress)
+                unsaved = 0
             }
             from = to
         }
+        if unsaved > 0 { save(progress) }
 
         let lastHour = progress.epochs.suffix(60).map(\.activity).sorted()
         let median = lastHour.isEmpty ? 0 : lastHour[lastHour.count / 2]
@@ -78,25 +109,42 @@ actor NightMonitor {
         return NightResult(onset: onset, upTo: progress.epochs.last?.start, detail: detail)
     }
 
+    /// The minutes from the onset to the alarm, for the picture of the night. After 8:00
+    /// they are read only here and kept apart, so the search for the onset never sees them.
+    func sleep(from onset: Date, to alarm: Date, limit: TimeInterval) -> [Epoch] {
+        let began = Date.now
+        let night = load().epochs
+        let morning = planner.windowStart(now: onset).addingTimeInterval(AlarmPlanner.windowLength)
+        var late = load(morningKey).epochs.filter { $0.start >= morning && $0.start < alarm }
+        let end = min(floorToMinute(began.addingTimeInterval(-3 * 60)), alarm)
+        var from = late.last?.start.addingTimeInterval(60) ?? morning
+        while from < end && !Task.isCancelled && Date.now.timeIntervalSince(began) < limit {
+            let to = min(from.addingTimeInterval(10 * 60), end)
+            late += autoreleasepool { epochs(from: from, to: to) }
+            from = to
+        }
+        save(Progress(epochs: late), morningKey)
+        return (night + late).filter { $0.start >= onset && $0.start < alarm }
+    }
+
     private func epochs(from: Date, to: Date) -> [Epoch] {
         guard let list = recorder.accelerometerData(from: from, to: to) else { return [] }
-        // Running sums per minute: count, sum, sum of squares.
-        var sums: [Date: (n: Double, sum: Double, squares: Double)] = [:]
+        var sums: [Date: Sums] = [:]
         for element in list {
             guard let sample = element as? CMRecordedAccelerometerData,
                   sample.startDate >= from, sample.startDate < to else { continue }
             let a = sample.acceleration
             let magnitude = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
             let minute = floorToMinute(sample.startDate)
-            var s = sums[minute] ?? (0, 0, 0)
-            s = (s.n + 1, s.sum + magnitude, s.squares + magnitude * magnitude)
-            sums[minute] = s
+            sums[minute, default: Sums()].add(x: a.x, y: a.y, z: a.z, magnitude: magnitude)
         }
         return sums.compactMap { minute, s -> Epoch? in
             // Skip minutes with less than half of the expected 3000 samples.
             guard s.n >= 1500 else { return nil }
             let mean = s.sum / s.n
-            return Epoch(start: minute, activity: max(0, s.squares / s.n - mean * mean).squareRoot())
+            return Epoch(
+                start: minute, activity: max(0, s.squares / s.n - mean * mean).squareRoot(),
+                posture: Posture(x: s.x / s.n, y: s.y / s.n, z: s.z / s.n), peak: s.peak)
         }
         .sorted { $0.start < $1.start }
     }
@@ -105,12 +153,12 @@ actor NightMonitor {
         Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded(.down) * 60)
     }
 
-    private func load() -> Progress {
-        Store.defaults.data(forKey: key)
+    private func load(_ key: String? = nil) -> Progress {
+        Store.defaults.data(forKey: key ?? self.key)
             .flatMap { try? JSONDecoder().decode(Progress.self, from: $0) } ?? Progress()
     }
 
-    private func save(_ progress: Progress) {
-        Store.defaults.set(try? JSONEncoder().encode(progress), forKey: key)
+    private func save(_ progress: Progress, _ key: String? = nil) {
+        Store.defaults.set(try? JSONEncoder().encode(progress), forKey: key ?? self.key)
     }
 }

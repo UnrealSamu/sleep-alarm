@@ -1,4 +1,5 @@
 import Foundation
+import SleepCore
 import WatchConnectivity
 import WidgetKit
 
@@ -64,6 +65,14 @@ final class WatchLink: NSObject, WCSessionDelegate {
         } else {
             Diary.add("risposta NON ancora consegnata dopo \(seconds) s, resta in coda")
         }
+    }
+
+    /// Only the latest movements matter, so they replace the ones not delivered yet and
+    /// never wait in the queue of the reports.
+    func send(_ moves: NightMoves) {
+        guard WCSession.default.activationState == .activated,
+              let data = try? JSONEncoder().encode(moves) else { return }
+        try? WCSession.default.updateApplicationContext([Report.moves: data])
     }
 
     /// What the iPhone says about the alarm. The icon shows it too, so it is redrawn

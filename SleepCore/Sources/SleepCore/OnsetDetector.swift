@@ -5,10 +5,54 @@ import Foundation
 public struct Epoch: Codable, Equatable, Sendable {
     public let start: Date
     public let activity: Double
+    /// Only for the picture of the night. Optional, so that data saved by older versions
+    /// can still be read.
+    public let posture: Posture?
+    /// The highest tilt of the forearm in that minute, in degrees.
+    public let peak: Int?
 
-    public init(start: Date, activity: Double) {
+    public init(start: Date, activity: Double, posture: Posture? = nil, peak: Int? = nil) {
         self.start = start
         self.activity = activity
+        self.posture = posture
+        self.peak = peak
+    }
+}
+
+/// Where gravity points, seen from the watch. Hundredths of g, to take little space.
+public struct Posture: Codable, Equatable, Sendable {
+    public let x: Int
+    public let y: Int
+    public let z: Int
+
+    /// `x` runs along the forearm, `z` comes out of the screen.
+    public init(x: Double, y: Double, z: Double) {
+        self.x = Int((x * 100).rounded())
+        self.y = Int((y * 100).rounded())
+        self.z = Int((z * 100).rounded())
+    }
+
+    private var length: Double { Double(x * x + y * y + z * z).squareRoot() }
+
+    /// Degrees between the forearm and the bed. Up and down are not told apart: that
+    /// depends on the wrist and on the side of the crown.
+    public var tilt: Int { Self.tilt(x: Double(x), length: length) }
+
+    public static func tilt(x: Double, length: Double) -> Int {
+        guard length > 0 else { return 0 }
+        return Int((asin(min(abs(x) / length, 1)) * 180 / .pi).rounded())
+    }
+
+    public var roll: Int {
+        guard y != 0 || z != 0 else { return 0 }
+        return Int((atan2(Double(y), Double(-z)) * 180 / .pi).rounded())
+    }
+
+    public func angle(to other: Posture) -> Double {
+        let lengths = length * other.length
+        guard lengths > 0 else { return 0 }
+        let cosine = Double(x * other.x + y * other.y + z * other.z) / lengths
+        return acos(min(max(cosine, -1), 1)) * 180 / .pi
     }
 }
 

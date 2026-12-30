@@ -1,3 +1,4 @@
+import SleepCore
 import UIKit
 import WatchConnectivity
 
@@ -55,6 +56,12 @@ final class PhoneLink: NSObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         handle(userInfo, via: "coda")
+    }
+
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        guard let data = applicationContext[Report.moves] as? Data,
+              let moves = try? JSONDecoder().decode(NightMoves.self, from: data) else { return }
+        Task { @MainActor in service.receive(moves) }
     }
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}

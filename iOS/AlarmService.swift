@@ -38,6 +38,8 @@ final class AlarmService {
         var problem: String?
         var problemAt: Date?
         var lastAutomation: Date?
+        /// Only for the picture of the night.
+        var moves: NightMoves?
     }
 
     private static let key = "stored"
@@ -111,6 +113,39 @@ final class AlarmService {
         return "Il Watch non risponde da più di un giorno. Controlla che l'icona sia sul quadrante."
     }
 
+    /// The movements between the current onset and the alarm.
+    var moves: [NightMove] {
+        guard let night = data.moves, let onset, abs(night.onset.timeIntervalSince(onset)) < 60 else { return [] }
+        return night.moves.filter { $0.date < alarmDate ?? .distantFuture }
+    }
+
+    /// After the alarm: the last part of the night has not arrived yet.
+    var needsMoves: Bool {
+        guard enabled, let onset, let alarmDate, onset < alarmDate, alarmDate <= .now,
+              Date.now.timeIntervalSince(alarmDate) < 4 * 3600 else { return false }
+        guard let night = data.moves, abs(night.onset.timeIntervalSince(onset)) < 60 else { return true }
+        return night.upTo < alarmDate.addingTimeInterval(-10 * 60)
+    }
+
+    func receive(_ moves: NightMoves) {
+        guard moves != data.moves else { return }
+        data.moves = moves
+        note("movimenti della notte ricevuti: \(moves.moves.count)")
+    }
+
+    /// One line for each movement, to compare the estimate with what the user remembers.
+    var moveLines: [String] {
+        moves.reversed().map { move in
+            let time = move.date.formatted(date: .omitted, time: .shortened)
+            let text = switch move.kind {
+            case .turn: "girato (stima), avambraccio \(move.tilt)°, polso \(move.roll)°"
+            case .lift: "braccio alzato a \(move.tilt)°, polso \(move.roll)°"
+            case .up: "in piedi"
+            }
+            return "\(time)  \(text)"
+        }
+    }
+
     var watchDiary: [String] { data.watchDiary?.components(separatedBy: "\n") ?? [] }
 
     /// Everything needed to understand a night, ready to be pasted.
@@ -120,6 +155,9 @@ final class AlarmService {
 
         DIARIO DEL WATCH
         \(watchDiary.joined(separator: "\n"))
+
+        MOVIMENTI
+        \(moveLines.joined(separator: "\n"))
 
         REGISTRO DELL'IPHONE
         \(log.joined(separator: "\n"))

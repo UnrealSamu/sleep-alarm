@@ -3,6 +3,8 @@ import SwiftUI
 /// The background of every page.
 struct NightSky: View {
     var stars = false
+    /// In the morning the stars go out and the sky turns blue.
+    var day = false
 
     var body: some View {
         LinearGradient(
@@ -10,6 +12,16 @@ struct NightSky: View {
             startPoint: .top, endPoint: .bottom
         )
         .overlay { if stars { points } }
+        .overlay {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.36, green: 0.48, blue: 0.77), Color(red: 0.33, green: 0.38, blue: 0.66),
+                    Color(red: 0.28, green: 0.27, blue: 0.53),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .opacity(day ? 1 : 0)
+        }
         .ignoresSafeArea()
     }
 

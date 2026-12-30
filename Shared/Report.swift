@@ -9,6 +9,8 @@ enum Report {
     static let problem = "problem"
     /// The latest lines of the Watch diary, shown on the iPhone.
     static let diary = "diary"
+    /// The movements of the night, sent on their own after the report.
+    static let moves = "moves"
     /// iPhone to Watch: when the iPhone asked the Watch to wake up.
     static let poke = "poke"
     /// iPhone to Watch: the test mode is on until this time (0 when off).
