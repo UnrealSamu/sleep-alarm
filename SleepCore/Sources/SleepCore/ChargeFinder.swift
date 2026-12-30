@@ -20,8 +20,10 @@ public struct ChargeFinder: Sendable {
     public var stillThreshold = 0.02
     /// Below this the watch is probably not on the wrist.
     public var offWristThreshold = 0.004
-    /// A bump is not the end of the charge when these many minutes after it are motionless.
+    /// A bump, or being moved from the charger to a table, is not yet being worn: these many
+    /// motionless minutes in a row follow, within `nearMinutes`.
     public var restMinutes = 5
+    public var nearMinutes = 10
     /// A higher level means a charge that no check has seen.
     public var minimumRise = 2
 
@@ -46,25 +48,30 @@ public struct ChargeFinder: Sendable {
         return result
     }
 
-    /// From the minute the watch was put down to the minute it was picked up.
+    /// From the minute the watch was put down to the minute it was put on again.
     private func stretch(
         around date: Date, in epochs: [Epoch], notBefore: Date, otherwise end: Date
     ) -> DateInterval {
         let after = epochs.firstIndex { $0.start > date } ?? epochs.count
         let down = epochs[..<after].indices.last { index in
             epochs[index].activity >= stillThreshold
-                && !isMotionless(epochs[max(0, index - restMinutes)..<index])
+                && !rests(in: epochs[max(0, index - nearMinutes)..<index])
         }
         let up = epochs[after...].indices.first { index in
             epochs[index].activity >= stillThreshold
-                && !isMotionless(epochs[(index + 1)..<min(epochs.count, index + 1 + restMinutes)])
+                && !rests(in: epochs[(index + 1)..<min(epochs.count, index + 1 + nearMinutes)])
         }
         let start = min(max(down.map { epochs[$0].start } ?? notBefore, notBefore), date)
         return DateInterval(start: start, end: max(up.map { epochs[$0].start } ?? end, date))
     }
 
-    private func isMotionless(_ minutes: ArraySlice<Epoch>) -> Bool {
-        minutes.count == restMinutes && minutes.allSatisfy { $0.activity < offWristThreshold }
+    private func rests(in minutes: ArraySlice<Epoch>) -> Bool {
+        var run = 0
+        for minute in minutes {
+            run = minute.activity < offWristThreshold ? run + 1 : 0
+            if run >= restMinutes { return true }
+        }
+        return false
     }
 
     /// The middle of the longest motionless stretch.

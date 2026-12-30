@@ -108,7 +108,11 @@ actor NightMonitor {
         let found = onset.map { "sonno dalle \(Diary.time($0))" } ?? "sonno non ancora trovato"
         let upTo = progress.epochs.last.map { "dati fino alle \(Diary.time($0.start))" } ?? "nessun dato"
         let seconds = String(format: "%.1f", Date.now.timeIntervalSince(now))
-        let charged = charges.isEmpty ? "" : "ricarica esclusa, "
+        let charged = charges.last.map { charge in
+            // Without a real end the watch is still on the charger.
+            let end = charge.end > now ? "in corso" : "fino alle \(Diary.time(charge.end))"
+            return "ricarica esclusa \(end), "
+        } ?? ""
         let detail = "\(source): \(found), \(charged)\(progress.epochs.count) min, \(upTo), "
             + "movimento mediano \(String(format: "%.4f", median)) g, "
             + "calcolo \(seconds) s\(from < end ? " (da finire)" : "")"

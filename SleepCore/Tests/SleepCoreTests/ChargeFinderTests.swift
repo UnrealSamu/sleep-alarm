@@ -45,6 +45,19 @@ final class ChargeFinderTests: XCTestCase {
         XCTAssertEqual(onset(night, [check(5, false), check(60, true), check(375, false)]), at(80))
     }
 
+    /// Fully charged, left on a table for 40 minutes, worn just before going to bed.
+    func testOffTheChargerButNotYetWorn() {
+        let night = epochs([(10, awake), (60, table), (2, awake), (1, 0.01), (40, table), (3, awake), (300, asleep)])
+        XCTAssertEqual(onset(night, [check(5, false, 40), check(30, true, 100), check(80, false, 100)]), at(116))
+        XCTAssertEqual(onset(night, [check(30, true, 100), check(410, false, 80)]), at(116))
+    }
+
+    /// Worn and straight to bed, almost without moving.
+    func testWornJustBeforeSleeping() {
+        let night = epochs([(10, awake), (100, table), (2, awake), (300, asleep)])
+        XCTAssertEqual(onset(night, [check(5, false), check(100, true, 100), check(115, false, 100)]), at(112))
+    }
+
     func testStillOnTheCharger() {
         XCTAssertNil(onset(epochs([(10, awake), (30, table), (1, awake), (60, table)]), [check(20, true), check(100, true)]))
     }
