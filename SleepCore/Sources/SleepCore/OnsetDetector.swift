@@ -19,6 +19,19 @@ public struct Epoch: Codable, Equatable, Sendable {
     }
 }
 
+extension Array where Element == Epoch {
+    /// Oldest first, each minute once. Everything that reads the night relies on this, and
+    /// minutes saved on the Watch have been found out of order.
+    public func ordered() -> [Epoch] {
+        var result: [Epoch] = []
+        result.reserveCapacity(count)
+        for epoch in sorted(by: { $0.start < $1.start }) where epoch.start != result.last?.start {
+            result.append(epoch)
+        }
+        return result
+    }
+}
+
 /// Where gravity points, seen from the watch. Hundredths of g, to take little space.
 public struct Posture: Codable, Equatable, Sendable {
     public let x: Int

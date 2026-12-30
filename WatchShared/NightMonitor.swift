@@ -185,8 +185,15 @@ actor NightMonitor {
     }
 
     private func load(_ key: String? = nil) -> Progress {
-        Store.defaults.data(forKey: key ?? self.key)
+        let saved = Store.defaults.data(forKey: key ?? self.key)
             .flatMap { try? JSONDecoder().decode(Progress.self, from: $0) } ?? Progress()
+        let ordered = saved.epochs.ordered()
+        // The cause is not known yet: the place helps to find it.
+        if let place = zip(saved.epochs, ordered).first(where: { $0.start != $1.start }) {
+            Diary.add("minuti salvati fuori ordine (\(key ?? self.key)): ne restano \(ordered.count) "
+                + "su \(saved.epochs.count), primo \(Diary.time(place.0.start)) invece di \(Diary.time(place.1.start))")
+        }
+        return Progress(epochs: ordered)
     }
 
     private func save(_ progress: Progress, _ key: String? = nil) {

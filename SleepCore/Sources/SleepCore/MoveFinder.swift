@@ -60,10 +60,11 @@ public struct MoveFinder: Sendable {
         stretches(of: epochs.filter { $0.activity < stillThreshold })
     }
 
-    /// Minutes in a row become one stretch.
+    /// Minutes in a row become one stretch. Sorted here too: an interval that ends before
+    /// it starts closes the app.
     private func stretches(of epochs: [Epoch]) -> [DateInterval] {
         var result: [DateInterval] = []
-        for epoch in epochs {
+        for epoch in epochs.ordered() {
             let end = epoch.start.addingTimeInterval(60)
             if let last = result.last, epoch.start.timeIntervalSince(last.end) < 30 {
                 result[result.count - 1] = DateInterval(start: last.start, end: end)
