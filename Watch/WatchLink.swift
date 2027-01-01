@@ -80,11 +80,20 @@ final class WatchLink: NSObject, WCSessionDelegate {
     private static func save(status: [String: Any]) {
         guard let ready = status[Report.ready] as? Bool, let alarm = status[Report.alarm] as? Double,
               let minutes = status[Report.minutes] as? Int else { return }
+        let test = status[Report.testAlarm] as? Double ?? 0
+        // Also compared with what the icon last asked watchOS to draw, in case watchOS skipped an update.
+        let expected = alarm > Date.now.timeIntervalSince1970 ? alarm : 0
         let changed = ready != Store.isReady || alarm != Store.defaults.double(forKey: Report.alarm)
+            || test != Store.defaults.double(forKey: Report.testAlarm)
+            || expected != Store.defaults.double(forKey: Store.iconAlarmKey)
         Store.defaults.set(ready, forKey: Report.ready)
         Store.defaults.set(alarm, forKey: Report.alarm)
         Store.defaults.set(minutes, forKey: Report.minutes)
-        if changed { WidgetCenter.shared.reloadAllTimelines() }
+        Store.defaults.set(test, forKey: Report.testAlarm)
+        guard changed else { return }
+        let shown = alarm > Date.now.timeIntervalSince1970 ? Diary.time(Date(timeIntervalSince1970: alarm)) : "nessuna"
+        Diary.add("dall'iPhone: sveglia \(shown)\(test > 0 ? ", prova" : ""), icona da aggiornare")
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func received(_ payload: [String: Any]) {

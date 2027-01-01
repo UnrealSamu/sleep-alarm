@@ -11,12 +11,16 @@ struct AlarmEntry: TimelineEntry {
     var ready = true
     /// The alarm still to come, as last confirmed by the iPhone.
     var alarm: Date?
+    /// The test alarm, until 15 minutes after it: the icon takes a while to change.
+    var test: Date?
     var phase = MoonView.evening
 
     init(date: Date, recording: Bool = true) {
         self.date = date
         self.recording = recording
         ready = Store.isReady
+        let test = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.testAlarm))
+        if test.addingTimeInterval(15 * 60) > date { self.test = test }
         let alarm = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.alarm))
         let minutes = Store.defaults.integer(forKey: Report.minutes)
         guard alarm > date, minutes > 0 else { return }
@@ -42,8 +46,33 @@ struct Provider: TimelineProvider {
                 AlarmEntry(date: now.addingTimeInterval($0 * 60), recording: recording)
             }
             entries.append(AlarmEntry(date: now.addingTimeInterval(90 * 60), recording: false))
+            Self.remember(entries[0])
             completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(20 * 60))))
         }
+    }
+
+    /// The diary tells what the icon was asked to show: if the watch face says something
+    /// else, watchOS did not draw it.
+    private static func remember(_ entry: AlarmEntry) {
+        let key = "iconSentence"
+        Store.defaults.set(entry.alarm?.timeIntervalSince1970 ?? 0, forKey: Store.iconAlarmKey)
+        guard Store.defaults.string(forKey: key) != entry.sentence else { return }
+        Store.defaults.set(entry.sentence, forKey: key)
+        Diary.add("sul quadrante ora: \(entry.sentence)")
+    }
+}
+
+extension AlarmEntry {
+    var sentence: String {
+        guard recording else { return "Apri Sonno Pieno" }
+        if let alarm { return "Sveglia \(Diary.time(alarm))" }
+        if let test { return "Prova \(Diary.time(test))" }
+        return ready ? "Sonno attivo" : "Sveglia spenta"
+    }
+
+    var short: String {
+        guard recording else { return "apri" }
+        return (alarm ?? test).map(Diary.time) ?? (ready ? "attivo" : "spenta")
     }
 }
 
@@ -81,28 +110,18 @@ struct AlarmIcon: View {
     @Environment(\.widgetFamily) private var family
     let entry: AlarmEntry
 
-    private var text: String {
-        guard entry.recording else { return "apri" }
-        return entry.alarm.map(Diary.time) ?? (entry.ready ? "attivo" : "spenta")
-    }
-
-    private var sentence: String {
-        guard entry.recording else { return "Apri Sonno Pieno" }
-        return entry.alarm.map { "Sveglia \(Diary.time($0))" } ?? (entry.ready ? "Sonno attivo" : "Sveglia spenta")
-    }
-
     var body: some View {
         switch family {
         case .accessoryInline:
-            Label(sentence, systemImage: entry.recording ? "moon.zzz.fill" : "exclamationmark.triangle.fill")
+            Label(entry.sentence, systemImage: entry.recording ? "moon.zzz.fill" : "exclamationmark.triangle.fill")
         case .accessoryCorner:
-            picture.padding(4).widgetLabel(sentence)
+            picture.padding(4).widgetLabel(entry.sentence)
         default:
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: 1) {
                     picture.frame(width: 20, height: 20)
-                    Text(text)
+                    Text(entry.short)
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -110,7 +129,7 @@ struct AlarmIcon: View {
                 .padding(.horizontal, 3)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(sentence)
+            .accessibilityLabel(entry.sentence)
         }
     }
 
