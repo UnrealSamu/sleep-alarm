@@ -17,7 +17,7 @@ final class AppCore {
         link = PhoneLink(service: service)
         pulse = PhonePulse(service: service)
         // Only the latest status matters, so it replaces one not delivered yet.
-        service.changedByUser = { [service] in
+        service.statusChanged = { [service] in
             try? WCSession.default.updateApplicationContext(PhoneLink.status(of: service))
         }
     }

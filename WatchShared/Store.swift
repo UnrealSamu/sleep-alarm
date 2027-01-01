@@ -15,6 +15,8 @@ enum Store {
         (isShared ? UserDefaults(suiteName: groupID) : nil) ?? .standard
 
     static let appOpenedKey = "appOpened"
+    /// The alarm in the last drawing the icon gave to watchOS, 0 when there was none.
+    static let iconAlarmKey = "iconAlarm"
 
     /// False when the iPhone said that no alarm can ring.
     static var isReady: Bool { defaults.object(forKey: Report.ready) as? Bool ?? true }

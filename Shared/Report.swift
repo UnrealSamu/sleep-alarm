@@ -15,10 +15,13 @@ enum Report {
     static let poke = "poke"
     /// iPhone to Watch: the test mode is on until this time (0 when off).
     static let testUntil = "testUntil"
-    /// iPhone to Watch, with the confirmation of a report and after a change made by the
-    /// user: whether the automatic alarm can ring, when it rings (0 when there is none)
+    /// iPhone to Watch, with the confirmation of a report and after every change of the
+    /// alarm: whether the automatic alarm can ring, when it rings (0 when there is none)
     /// and how long to sleep. Only to be shown.
     static let ready = "ready"
     static let alarm = "alarm"
     static let minutes = "minutes"
+    /// iPhone to Watch: when the test alarm rings (0 when there is none), so that the icon
+    /// can be tried without waiting for a night.
+    static let testAlarm = "testAlarm"
 }

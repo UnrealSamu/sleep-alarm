@@ -30,6 +30,7 @@ final class AlarmService {
         /// Optional, so that data saved by older versions can still be read.
         var watchDiary: String?
         var testUntil: Date?
+        var testAlarm: Date?
         /// When the Watch sent the latest report used.
         var lastSentAt: Date?
         /// How far the movement was read when the current onset was confirmed.
@@ -170,7 +171,7 @@ final class AlarmService {
             data.minutes = newValue
             enqueue { service in
                 await service.applyLatest()
-                service.changedByUser()
+                service.statusChanged()
             }
         }
     }
@@ -187,7 +188,7 @@ final class AlarmService {
                 } else {
                     service.cancelAutomatic()
                 }
-                service.changedByUser()
+                service.statusChanged()
             }
         }
     }
@@ -210,9 +211,11 @@ final class AlarmService {
     }
 
     var testUntil: Date { data.testUntil ?? .distantPast }
+    /// Nil from 15 minutes after the test, when the icon stops showing it.
+    var testAlarmDate: Date? { data.testAlarm.flatMap { $0 > .now.addingTimeInterval(-15 * 60) ? $0 : nil } }
 
     /// Tells the Watch, which shows the alarm too.
-    @ObservationIgnored var changedByUser: @MainActor () -> Void = {}
+    @ObservationIgnored var statusChanged: @MainActor () -> Void = {}
 
     init() {
         data = UserDefaults.standard.data(forKey: Self.key)
@@ -241,7 +244,7 @@ final class AlarmService {
             service.refreshAuthorization()
             // An onset may have arrived while the permission was missing.
             await service.applyLatest()
-            service.changedByUser()
+            service.statusChanged()
         }
     }
 
@@ -289,8 +292,11 @@ final class AlarmService {
     func testAlarm() {
         enqueue { service in
             do {
-                _ = try await service.create(at: .now.addingTimeInterval(120), title: "Prova")
+                let date = Date.now.addingTimeInterval(120)
+                _ = try await service.create(at: date, title: "Prova")
                 service.note("sveglia di prova tra 2 minuti")
+                service.data.testAlarm = date
+                service.statusChanged()
             } catch {
                 service.note("errore sveglia di prova: \(error.localizedDescription)")
             }
@@ -304,6 +310,7 @@ final class AlarmService {
                     try AlarmManager.shared.cancel(id: alarm.id)
                 }
                 service.data.alarmID = nil
+                service.data.testAlarm = nil
                 if let night = service.data.night, let alarm = night.alarmDate, alarm > .now {
                     service.data.night = NightState(nightKey: night.nightKey, cancelled: true)
                 }
@@ -311,7 +318,7 @@ final class AlarmService {
             } catch {
                 service.note("errore cancellazione: \(error.localizedDescription)")
             }
-            service.changedByUser()
+            service.statusChanged()
         }
     }
 
@@ -366,6 +373,8 @@ final class AlarmService {
             data.problem = nil
             if let previous { try? AlarmManager.shared.cancel(id: previous) }
             note("sveglia impostata alle \(date.formatted(date: .omitted, time: .shortened))")
+            // The report may have come through the queue, which carries no answer.
+            statusChanged()
         } catch {
             note("ERRORE nel creare la sveglia: \(error.localizedDescription)")
             warn("iOS non ha accettato la sveglia. Per stanotte usa quella dell'app Orologio.")

@@ -22,6 +22,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
             Report.ready: service.enabled && service.isAuthorized,
             Report.alarm: service.alarmDate?.timeIntervalSince1970 ?? 0,
             Report.minutes: service.minutes,
+            Report.testAlarm: service.testAlarmDate?.timeIntervalSince1970 ?? 0,
         ]
     }
 
