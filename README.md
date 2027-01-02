@@ -18,7 +18,7 @@ Quando ti alzi, il Watch manda il resoconto della notte: ore di sonno, alzate, g
 
 Le app possono essere chiuse su entrambi i dispositivi. L'icona sul quadrante invece è necessaria: senza, watchOS non dà all'app il tempo di lavorare.
 
-L'avvio tra le 5:00 e le 8:00 usa ancora un audio muto e, finché la sveglia non è a posto, ripete la chiamata ogni 15 minuti. È la riserva dell'avvio delle 4:00, che non lo usa.
+Se la sveglia non è ancora a posto, l'avvio tra le 5:00 e le 8:00 usa un audio muto e ripete la chiamata ogni 15 minuti finché non lo è. È la riserva dell'avvio delle 4:00, che non lo usa.
 
 ## Compilare
 

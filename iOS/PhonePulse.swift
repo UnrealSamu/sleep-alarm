@@ -29,10 +29,10 @@ final class PhonePulse {
     /// stops the automation.
     func start() async {
         let state = UIApplication.shared.isProtectedDataAvailable ? "sbloccato" : "bloccato"
-        let withAudio = needsAudio
+        // Also an alarm that looks settled may have been set for a doze, but one call is enough.
+        let withAudio = needsAudio && service.reasonNotToCall == nil
         service.automationStarted()
         service.note("AVVIO AUTOMATICO \(withAudio ? "con" : "senza") audio, iPhone \(state)")
-        // Also with an alarm that looks settled: it may have been set for a doze.
         if let reason = service.reasonForNoAlarm { return service.note(reason) }
         let began = Date.now
         holdInBackground()
