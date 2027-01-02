@@ -101,7 +101,7 @@ enum Check {
 /// night the SwiftUI `.backgroundTask` modifier never delivered one.
 final class WatchDelegate: NSObject, WKApplicationDelegate {
     func applicationDidFinishLaunching() {
-        Diary.add("app avviata, watchOS \(WKInterfaceDevice.current().systemVersion)"
+        Diary.add("app \(Device.appVersion) avviata, \(Device.model), watchOS \(WKInterfaceDevice.current().systemVersion)"
             + (Store.isShared ? "" : ", icona separata dall'app"))
     }
 

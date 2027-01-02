@@ -32,7 +32,7 @@ final class SleepCoreTests: XCTestCase {
     }
 
     func testWatchOnTableIsNotSleep() {
-        XCTAssertNil(OnsetDetector().onset(in: epochs(date(1, 23), [(120, 0.001)])))
+        XCTAssertNil(OnsetDetector().onset(in: epochs(date(1, 23), [(120, 0.0006)])))
     }
 
     func testDozingThenGettingUpIsRejected() {
@@ -141,6 +141,19 @@ final class SleepCoreTests: XCTestCase {
         let state = NightState(nightKey: "2027-01-01", alarmDate: date(2, 8))
         let decision = planner.decide(onset: date(2, 1), duration: duration, state: state, now: date(2, 8, 30))
         XCTAssertEqual(decision, .ignore(reason: "la sveglia di questa notte è già suonata"))
+    }
+
+    /// The alarm of a doze at 20:20 rang at 4:50. The onset found later, 1:00, still counts.
+    func testAlarmOfADozeDoesNotBlockTheNight() {
+        let planner = AlarmPlanner(calendar: calendar)
+        let state = NightState(nightKey: "2027-01-01", alarmDate: date(2, 4, 50), onset: date(1, 20, 20))
+        func decide(_ onset: Date, _ now: Date) -> AlarmDecision {
+            planner.decide(onset: onset, duration: duration, state: state, now: now)
+        }
+        XCTAssertEqual(decide(date(2, 1), date(2, 6)), .schedule(date(2, 9, 30)))
+        XCTAssertEqual(decide(date(2, 1), date(2, 10)), .tooLate(target: date(2, 9, 30)))
+        // Nearly the same onset: that alarm was right.
+        XCTAssertEqual(decide(date(1, 20, 50), date(2, 5)), .ignore(reason: "la sveglia di questa notte è già suonata"))
     }
 
     func testNightKeyAndWindow() {

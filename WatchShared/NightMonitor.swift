@@ -159,16 +159,21 @@ actor NightMonitor {
     }
 
     /// Nil while the samples are not readable yet.
-    func trace(around stop: Date) -> StopTrace? {
+    func trace(around stop: Date) -> String? {
         let from = stop.addingTimeInterval(-StopTrace.margin), to = stop.addingTimeInterval(StopTrace.margin)
-        guard Date.now.timeIntervalSince(to) > 3 * 60, let list = recorder.accelerometerData(from: from, to: to) else { return nil }
+        let age = Date.now.timeIntervalSince(to)
+        guard age > 3 * 60 else { return nil }
         var trace = StopTrace()
-        for element in list {
-            guard let sample = element as? CMRecordedAccelerometerData else { continue }
-            let a = sample.acceleration
-            trace.add(offset: sample.startDate.timeIntervalSince(stop), x: a.x, y: a.y, z: a.z)
+        if let list = recorder.accelerometerData(from: from, to: to) {
+            for element in list {
+                guard let sample = element as? CMRecordedAccelerometerData else { continue }
+                let a = sample.acceleration
+                trace.add(offset: sample.startDate.timeIntervalSince(stop), x: a.x, y: a.y, z: a.z)
+            }
         }
-        return trace.isEmpty ? nil : trace
+        guard trace.isEmpty else { return trace.text }
+        // After so long nothing more will come. On the charger nothing is recorded.
+        return age > 10 * 60 ? "nessun dato di movimento, forse il Watch era in carica" : nil
     }
 
     private func epochs(from: Date, to: Date) -> [Epoch] {

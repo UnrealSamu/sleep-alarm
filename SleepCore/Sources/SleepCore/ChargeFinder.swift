@@ -18,12 +18,19 @@ public struct BatteryCheck: Codable, Equatable, Sendable {
 /// now and then. The movement tells when the watch was put on the charger and taken off.
 public struct ChargeFinder: Sendable {
     public var stillThreshold = 0.02
-    /// Below this the watch is probably not on the wrist.
-    public var offWristThreshold = 0.004
+    /// See `OnsetDetector`.
+    public var wristThreshold = 0.004
+    public var tableThreshold = 0.0008
     /// A bump, or being moved from the charger to a table, is not yet being worn: these many
     /// motionless minutes in a row follow, within `nearMinutes`.
     public var restMinutes = 5
     public var nearMinutes = 10
+    /// After the charger the watch may lie on a desk in use, which looks like a sleeping wrist.
+    /// It was a desk if the first to wear it, within these minutes, is awake for longer than
+    /// one normally gets up at night.
+    public var deskMinutes = 240
+    public var awakeMinutes = 36
+    public var awakeAmongMinutes = 45
     /// A higher level means a charge that no check has seen.
     public var minimumRise = 2
 
@@ -38,49 +45,60 @@ public struct ChargeFinder: Sendable {
                 let next = checks[(index + 1)...].first { !$0.charging }
                 result.append(stretch(
                     around: check.date, in: epochs, notBefore: before?.date ?? .distantPast,
-                    otherwise: next?.date ?? .distantFuture))
+                    off: next?.date ?? .distantFuture))
             } else if let before, !before.charging, check.level >= before.level + minimumRise,
-                      let middle = longestRest(in: epochs, from: before.date, to: check.date) {
-                result.append(stretch(
-                    around: middle, in: epochs, notBefore: before.date, otherwise: check.date))
+                      let hole = longestHole(in: epochs, from: before.date, to: check.date) {
+                result.append(hole)
             }
         }
         return result
     }
 
-    /// From the minute the watch was put down to the minute it was put on again.
+    /// From the minute the watch was put down to the minute it was put on again. `off` is the
+    /// first check that sees it off the charger.
     private func stretch(
-        around date: Date, in epochs: [Epoch], notBefore: Date, otherwise end: Date
+        around date: Date, in epochs: [Epoch], notBefore: Date, off: Date
     ) -> DateInterval {
         let after = epochs.firstIndex { $0.start > date } ?? epochs.count
         let down = epochs[..<after].indices.last { index in
             epochs[index].activity >= stillThreshold
-                && !rests(in: epochs[max(0, index - nearMinutes)..<index])
+                && !rests(below: tableThreshold, in: epochs[max(0, index - nearMinutes)..<index])
         }
-        let up = epochs[after...].indices.first { index in
-            epochs[index].activity >= stillThreshold
-                && !rests(in: epochs[(index + 1)..<min(epochs.count, index + 1 + nearMinutes)])
+        /// The first movement that is not followed by rest.
+        func up(above level: Double, rest: Double) -> Int? {
+            epochs[after...].indices.first { index in
+                epochs[index].activity >= level
+                    && !rests(below: rest, in: epochs[(index + 1)..<min(epochs.count, index + 1 + nearMinutes)])
+            }
         }
         let start = min(max(down.map { epochs[$0].start } ?? notBefore, notBefore), date)
-        return DateInterval(start: start, end: max(up.map { epochs[$0].start } ?? end, date))
+        if let moved = up(above: stillThreshold, rest: wristThreshold),
+           epochs[moved].start.timeIntervalSince(date) <= Double(deskMinutes) * 60,
+           epochs[moved...].prefix(awakeAmongMinutes).filter({ $0.activity >= stillThreshold }).count >= awakeMinutes {
+            return DateInterval(start: start, end: epochs[moved].start)
+        }
+        // The wearer may have fallen asleep at once: what is quiet after the charger is sleep,
+        // unless it is motionless.
+        let worn = up(above: wristThreshold, rest: tableThreshold).map { epochs[$0].start }
+        return DateInterval(start: start, end: max(min(worn ?? off, off), date))
     }
 
-    private func rests(in minutes: ArraySlice<Epoch>) -> Bool {
+    private func rests(below level: Double, in minutes: ArraySlice<Epoch>) -> Bool {
         var run = 0
         for minute in minutes {
-            run = minute.activity < offWristThreshold ? run + 1 : 0
+            run = minute.activity < level ? run + 1 : 0
             if run >= restMinutes { return true }
         }
         return false
     }
 
-    /// The middle of the longest motionless stretch.
-    private func longestRest(in epochs: [Epoch], from: Date, to: Date) -> Date? {
-        var run: [Epoch] = [], longest: [Epoch] = []
-        for epoch in epochs where epoch.start >= from && epoch.start < to {
-            run = epoch.activity < offWristThreshold ? run + [epoch] : []
-            if run.count > longest.count { longest = run }
-        }
-        return longest.count >= restMinutes ? longest[longest.count / 2].start : nil
+    /// On the charger the Watch records nothing: a charge that no check has seen is a hole
+    /// between two recorded minutes.
+    private func longestHole(in epochs: [Epoch], from: Date, to: Date) -> DateInterval? {
+        zip(epochs, epochs.dropFirst())
+            .filter { $0.start < to && $1.start > from }
+            .filter { $1.start.timeIntervalSince($0.start) > Double(restMinutes) * 60 }
+            .map { DateInterval(start: $0.start.addingTimeInterval(60), end: $1.start) }
+            .max { $0.duration < $1.duration }
     }
 }

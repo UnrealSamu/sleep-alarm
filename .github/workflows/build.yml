@@ -39,8 +39,9 @@ jobs:
         with:
           name: SleepAlarm-ipa
           path: SleepAlarm.ipa
-  # Apre davvero l'app del Watch: compilare non basta a sapere che parte.
-  watch:
+  # Apre davvero le due app: compilare non basta a sapere che partono. In un lavoro solo, perché
+  # i Mac con Apple silicon di GitHub sono spesso tutti occupati.
+  simulatori:
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -51,15 +52,15 @@ jobs:
           echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-      - name: Compila per il simulatore
+      - name: Compila per i simulatori
         run: |
-          xcodebuild -project SleepAlarm.xcodeproj -target SleepAlarmWatch -configuration Release \
-            -sdk watchsimulator ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SYMROOT="$PWD/simbuild" OBJROOT="$PWD/simobj" \
+          xcodebuild -project SleepAlarm.xcodeproj -scheme SleepAlarm -configuration Release \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO -derivedDataPath simbuild \
             CODE_SIGNING_ALLOWED=NO build | tail -40
-          test -d simbuild/Release-watchsimulator/SleepAlarmWatch.app
-      - name: Apri l'app e controlla che resti aperta
+          test -d simbuild/Build/Products/Release-iphonesimulator/SleepAlarm.app/Watch/SleepAlarmWatch.app
+      - name: Apri l'app del Watch e controlla che resti aperta
         run: |
-          APP=simbuild/Release-watchsimulator/SleepAlarmWatch.app
+          APP=simbuild/Build/Products/Release-iphonesimulator/SleepAlarm.app/Watch/SleepAlarmWatch.app
           ID=it.sleepalarm.app.watchkitapp
           xcrun simctl list devices available
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "watchOS" in k for x in d[k]][-1])')
@@ -76,6 +77,30 @@ jobs:
             cat ~/Library/Logs/DiagnosticReports/SleepAlarmWatch*.ips || true
             exit 1
           fi
+          # Acceso, raddoppia il tempo di quello dell'iPhone.
+          xcrun simctl shutdown "$DEVICE"
+      - name: Apri l'app dell'iPhone e controlla che resti aperta
+        run: |
+          # Due volte: la seconda trova i dati salvati dalla prima. Il primo avvio del simulatore è lento.
+          APP=simbuild/Build/Products/Release-iphonesimulator/SleepAlarm.app
+          ID=it.sleepalarm.app
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if "iPhone" in x["name"]][-1])')
+          xcrun simctl list devices available | grep "$DEVICE"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE"
+          xcrun simctl install "$DEVICE" "$APP"
+          for launch in 1 2; do
+            PID=$(xcrun simctl launch "$DEVICE" "$ID" | awk '{print $NF}')
+            echo "Avvio $launch, PID $PID"
+            sleep 20
+            if ! ps -p "$PID"; then
+              echo "L'app si e' chiusa"
+              sleep 10
+              cat ~/Library/Logs/DiagnosticReports/SleepAlarm*.ips || true
+              exit 1
+            fi
+            xcrun simctl terminate "$DEVICE" "$ID"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

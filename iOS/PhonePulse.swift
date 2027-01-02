@@ -29,10 +29,11 @@ final class PhonePulse {
     /// stops the automation.
     func start() async {
         let state = UIApplication.shared.isProtectedDataAvailable ? "sbloccato" : "bloccato"
-        let withAudio = needsAudio
+        // Also an alarm that looks settled may have been set for a doze, but one call is enough.
+        let withAudio = needsAudio && service.reasonNotToCall == nil
         service.automationStarted()
         service.note("AVVIO AUTOMATICO \(withAudio ? "con" : "senza") audio, iPhone \(state)")
-        if let reason = service.reasonNotToCall { return service.note(reason) }
+        if let reason = service.reasonForNoAlarm { return service.note(reason) }
         let began = Date.now
         holdInBackground()
         if withAudio {
@@ -48,7 +49,7 @@ final class PhonePulse {
             try? await Task.sleep(for: .milliseconds(100))
         }
         let before = service.lastSync
-        if withAudio { beat() } else { call() }
+        call()
         while service.lastSync == before && Date.now.timeIntervalSince(began) < 25 {
             try? await Task.sleep(for: .milliseconds(250))
         }
@@ -61,9 +62,11 @@ final class PhonePulse {
         if startedAt != nil, let reason = service.reasonNotToCall { stop(reason) }
     }
 
-    /// The app was opened in the morning: asks for the movements up to the alarm.
-    func askForMoves() async {
-        guard service.needsMoves || service.needsTrace, Date.now.timeIntervalSince(lastAsked) > 60 else { return }
+    /// The app was opened in the morning: asks for what is still missing. The alarm, if the
+    /// automations did not start, the movements up to it, and those around the stop.
+    func appOpened() async {
+        guard service.needsReport || service.needsMoves || service.needsTrace,
+              Date.now.timeIntervalSince(lastAsked) > 60 else { return }
         lastAsked = .now
         for _ in 0..<50 where WCSession.default.activationState != .activated {
             try? await Task.sleep(for: .milliseconds(100))
@@ -111,7 +114,7 @@ final class PhonePulse {
     private func beat() {
         guard let startedAt else { return }
         if let reason = service.reasonNotToCall { return stop(reason) }
-        if let alarm = service.alarmDate, alarm > startedAt, alarm <= .now { return stop("la sveglia è suonata") }
+        if service.hasRung(since: startedAt) { return stop("la sveglia è suonata") }
         // An onset is looked for until 8:00: later calls would find nothing new.
         if Date.now.timeIntervalSince(startedAt) > 4 * 3600 { return stop("passate 4 ore") }
         keepAlive()
