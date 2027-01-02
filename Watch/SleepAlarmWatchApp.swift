@@ -129,7 +129,8 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
 
     private func check(_ task: WKRefreshBackgroundTask, source: String) {
         // By day a wake from watchOS has nothing new to say to the iPhone.
-        let idle = source == "sfondo" && (10..<20).contains(Calendar.current.component(.hour, from: .now))
+        let idle = source == "sfondo" && WatchLink.stoppedAt == nil
+            && (10..<20).contains(Calendar.current.component(.hour, from: .now))
         let work = Task {
             if idle {
                 // Keeps the recording going; the wearer may also have just got up.

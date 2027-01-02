@@ -63,7 +63,7 @@ final class PhonePulse {
 
     /// The app was opened in the morning: asks for the movements up to the alarm.
     func askForMoves() async {
-        guard service.needsMoves, Date.now.timeIntervalSince(lastAsked) > 60 else { return }
+        guard service.needsMoves || service.needsTrace, Date.now.timeIntervalSince(lastAsked) > 60 else { return }
         lastAsked = .now
         for _ in 0..<50 where WCSession.default.activationState != .activated {
             try? await Task.sleep(for: .milliseconds(100))
@@ -72,13 +72,16 @@ final class PhonePulse {
     }
 
     /// The alarm was stopped: the Watch starts looking for the moment the user gets up.
-    func alarmStopped() async {
-        service.note("sveglia fermata")
+    func alarmStopped(_ id: UUID?, at stoppedAt: Date, state: String) async {
+        service.stopped(id, at: stoppedAt, state: state)
         holdInBackground()
         for _ in 0..<50 where WCSession.default.activationState != .activated {
             try? await Task.sleep(for: .milliseconds(100))
         }
         call()
+        // Last, because it takes 3 seconds.
+        let motion = await StopWitness.motion()
+        service.note("iPhone subito dopo lo stop: \(motion)")
     }
 
     /// Extra time from iOS, so that the call can leave. iOS ends it by itself.

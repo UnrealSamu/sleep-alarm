@@ -46,6 +46,11 @@ final class WatchLink: NSObject, WCSessionDelegate {
         if let onset = night.onset { payload[Report.onset] = onset.timeIntervalSince1970 }
         if let upTo = night.upTo { payload[Report.upTo] = upTo.timeIntervalSince1970 }
         if let problem = night.problem { payload[Report.problem] = problem }
+        if let stopped = Self.stoppedAt, let trace = await NightMonitor.shared.trace(around: stopped) {
+            let steps = await Steps.count(from: stopped, to: stopped.addingTimeInterval(4 * 60))
+            payload[Report.stopped] = stopped.timeIntervalSince1970
+            payload[Report.trace] = "\(trace.text). Passi nei 4 minuti dopo: \(steps)"
+        }
         let start = Date.now
         let confirmation = Confirmation()
         let transfer = session.transferUserInfo(payload)
@@ -75,6 +80,12 @@ final class WatchLink: NSObject, WCSessionDelegate {
         try? WCSession.default.updateApplicationContext([Report.moves: data])
     }
 
+    /// A stop of the alarm the iPhone still wants to know more about.
+    static var stoppedAt: Date? {
+        let stopped = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.stopped))
+        return Date.now.timeIntervalSince(stopped) < 12 * 3600 ? stopped : nil
+    }
+
     /// What the iPhone says about the alarm. The icon shows it too, so it is redrawn
     /// when something changes.
     private static func save(status: [String: Any]) {
@@ -90,6 +101,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         Store.defaults.set(alarm, forKey: Report.alarm)
         Store.defaults.set(minutes, forKey: Report.minutes)
         Store.defaults.set(test, forKey: Report.testAlarm)
+        Store.defaults.set(status[Report.stopped] as? Double ?? 0, forKey: Report.stopped)
         guard changed else { return }
         let shown = alarm > Date.now.timeIntervalSince1970 ? Diary.time(Date(timeIntervalSince1970: alarm)) : "nessuna"
         Diary.add("dall'iPhone: sveglia \(shown)\(test > 0 ? ", prova" : ""), icona da aggiornare")

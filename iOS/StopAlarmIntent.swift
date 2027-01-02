@@ -15,9 +15,12 @@ struct StopAlarmIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        let stoppedAt = Date.now
         // First of all the alarm must be silent, whatever happens next.
-        if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
-        await AppCore.shared.pulse.alarmStopped()
+        let id = UUID(uuidString: alarmID)
+        let state = id.map(AlarmService.systemState) ?? "sconosciuta"
+        if let id { try? AlarmManager.shared.stop(id: id) }
+        await AppCore.shared.pulse.alarmStopped(id, at: stoppedAt, state: state)
         return .result()
     }
 }

@@ -158,6 +158,19 @@ actor NightMonitor {
         return (night + late).filter { $0.start >= onset && $0.start < alarm }
     }
 
+    /// Nil while the samples are not readable yet.
+    func trace(around stop: Date) -> StopTrace? {
+        let from = stop.addingTimeInterval(-StopTrace.margin), to = stop.addingTimeInterval(StopTrace.margin)
+        guard Date.now.timeIntervalSince(to) > 3 * 60, let list = recorder.accelerometerData(from: from, to: to) else { return nil }
+        var trace = StopTrace()
+        for element in list {
+            guard let sample = element as? CMRecordedAccelerometerData else { continue }
+            let a = sample.acceleration
+            trace.add(offset: sample.startDate.timeIntervalSince(stop), x: a.x, y: a.y, z: a.z)
+        }
+        return trace.isEmpty ? nil : trace
+    }
+
     private func epochs(from: Date, to: Date) -> [Epoch] {
         guard let list = recorder.accelerometerData(from: from, to: to) else { return [] }
         var sums: [Date: Sums] = [:]

@@ -23,6 +23,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
             Report.alarm: service.alarmDate?.timeIntervalSince1970 ?? 0,
             Report.minutes: service.minutes,
             Report.testAlarm: service.testAlarmDate?.timeIntervalSince1970 ?? 0,
+            Report.stopped: service.untracedStop?.timeIntervalSince1970 ?? 0,
         ]
     }
 
@@ -40,6 +41,9 @@ final class PhoneLink: NSObject, WCSessionDelegate {
             let app = UIApplication.shared
             let state = app.isProtectedDataAvailable ? "sbloccato" : "bloccato"
             let token = app.beginBackgroundTask()
+            if let stopped = date(Report.stopped), let trace = payload[Report.trace] as? String {
+                service.receive(trace: trace, of: stopped)
+            }
             await service.receive(report, route: "\(channel), ritardo \(delay)s, iPhone \(state)\(fresh)")
             done()
             app.endBackgroundTask(token)
