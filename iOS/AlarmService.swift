@@ -31,6 +31,9 @@ final class AlarmService {
         var watchDiary: String?
         var testUntil: Date?
         var testAlarm: Date?
+        var testID: UUID?
+        /// The latest stop, until the Watch tells how the wrist moved around it.
+        var untracedStop: Date?
         /// When the Watch sent the latest report used.
         var lastSentAt: Date?
         /// How far the movement was read when the current onset was confirmed.
@@ -225,6 +228,7 @@ final class AlarmService {
             data.lastAutomation = .distantPast
         }
         refreshAuthorization()
+        watchAlarms()
     }
 
     /// `alert` is the shorter text for the notification of the test mode.
@@ -289,11 +293,58 @@ final class AlarmService {
         }.value
     }
 
+    // MARK: - Who stopped the alarm
+
+    /// Nil too when it is so old that the Watch no longer matters.
+    var untracedStop: Date? {
+        data.untracedStop.flatMap { Date.now.timeIntervalSince($0) < 12 * 3600 ? $0 : nil }
+    }
+
+    /// The Watch can read its movement only after 3 minutes.
+    var needsTrace: Bool { untracedStop.map { Date.now.timeIntervalSince($0) > 4 * 60 } ?? false }
+
+    /// Read before stopping the alarm.
+    nonisolated static func systemState(of id: UUID) -> String {
+        guard let alarms = try? AlarmManager.shared.alarms else { return "sconosciuta" }
+        guard let alarm = alarms.first(where: { $0.id == id }) else { return "già chiusa" }
+        return alarm.state == .alerting ? "in corso" : "\(alarm.state)"
+    }
+
+    func stopped(_ id: UUID?, at date: Date, state: String) {
+        let isTest = id != nil && id == data.testID
+        let name = isTest ? "di prova" : id == data.alarmID ? "della notte" : "sconosciuta"
+        let due = isTest ? data.testAlarm : alarmDate
+        let delay = due.map { ", \(Int(date.timeIntervalSince($0).rounded())) s dopo l'ora prevista" } ?? ""
+        data.untracedStop = date
+        note("sveglia fermata: \(name)\(delay), per iOS \(state), \(StopWitness.state)")
+    }
+
+    func receive(trace: String, of stop: Date) {
+        // Each report arrives twice.
+        guard let waiting = data.untracedStop, abs(waiting.timeIntervalSince(stop)) < 1 else { return }
+        data.untracedStop = nil
+        note("polso attorno allo stop delle \(stop.formatted(date: .omitted, time: .standard)), "
+            + "movimento in millesimi di g e rotazione: \(trace)")
+    }
+
+    /// Only while the app is running: iOS does not start it when an alarm rings.
+    private func watchAlarms() {
+        Task { [weak self] in
+            var ringing: Set<UUID> = []
+            for await alarms in AlarmManager.shared.alarmUpdates {
+                let now = Set(alarms.filter { $0.state == .alerting }.map(\.id))
+                if !now.subtracting(ringing).isEmpty { self?.note("iOS dice che la sveglia sta suonando") }
+                if !ringing.subtracting(now).isEmpty { self?.note("iOS dice che la sveglia non suona più") }
+                ringing = now
+            }
+        }
+    }
+
     func testAlarm() {
         enqueue { service in
             do {
                 let date = Date.now.addingTimeInterval(120)
-                _ = try await service.create(at: date, title: "Prova")
+                service.data.testID = try await service.create(at: date, title: "Prova")
                 service.note("sveglia di prova tra 2 minuti")
                 service.data.testAlarm = date
                 service.statusChanged()

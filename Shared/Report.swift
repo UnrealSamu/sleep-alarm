@@ -24,4 +24,8 @@ enum Report {
     /// iPhone to Watch: when the test alarm rings (0 when there is none), so that the icon
     /// can be tried without waiting for a night.
     static let testAlarm = "testAlarm"
+    /// iPhone to Watch: when the latest alarm was stopped, until the trace arrives (else 0).
+    /// Sent back by the Watch with `trace`, the movement of the wrist around that moment.
+    static let stopped = "stopped"
+    static let trace = "trace"
 }
