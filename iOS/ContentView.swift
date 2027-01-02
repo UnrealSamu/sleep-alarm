@@ -3,7 +3,6 @@ import SwiftUI
 struct ContentView: View {
     @Bindable var service: AlarmService
     @Environment(\.scenePhase) private var scenePhase
-    @State private var wasClosed = true
     @Environment(\.openURL) private var openURL
     @State private var day = false
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 38.0
@@ -46,11 +45,7 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase, initial: true) {
             service.refreshAuthorization()
-            if scenePhase == .background { wasClosed = true }
             guard scenePhase == .active else { return }
-            // Not when the alarm only covered the app for a moment.
-            if wasClosed { service.appOpened() }
-            wasClosed = false
             Task { await AppCore.shared.pulse.askForMoves() }
         }
     }

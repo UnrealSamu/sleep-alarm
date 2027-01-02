@@ -71,12 +71,10 @@ final class PhonePulse {
         call()
     }
 
-    /// The alarm was stopped: it is set again first, then the Watch starts looking for the
-    /// moment the user gets up, which cancels it.
-    func alarmStopped(_ id: UUID?) async {
-        service.note("sveglia fermata, iPhone \(UIApplication.shared.isProtectedDataAvailable ? "sbloccato" : "bloccato")")
+    /// The alarm was stopped: the Watch starts looking for the moment the user gets up.
+    func alarmStopped() async {
+        service.note("sveglia fermata")
         holdInBackground()
-        if let id { await service.ringAgain(after: id) }
         for _ in 0..<50 where WCSession.default.activationState != .activated {
             try? await Task.sleep(for: .milliseconds(100))
         }

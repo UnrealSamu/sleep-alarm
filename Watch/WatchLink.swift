@@ -46,13 +46,6 @@ final class WatchLink: NSObject, WCSessionDelegate {
         if let onset = night.onset { payload[Report.onset] = onset.timeIntervalSince1970 }
         if let upTo = night.upTo { payload[Report.upTo] = upTo.timeIntervalSince1970 }
         if let problem = night.problem { payload[Report.problem] = problem }
-        // Before the delivery, so that it can still stop the alarm from ringing again.
-        if let stopped = Self.stoppedAt {
-            let steps = await Steps.count(from: stopped, to: .now)
-            payload[Report.stopped] = stopped.timeIntervalSince1970
-            payload[Report.steps] = steps
-            Diary.add("passi dopo la sveglia fermata alle \(Diary.time(stopped)): \(steps)")
-        }
         let start = Date.now
         let confirmation = Confirmation()
         let transfer = session.transferUserInfo(payload)
@@ -82,12 +75,6 @@ final class WatchLink: NSObject, WCSessionDelegate {
         try? WCSession.default.updateApplicationContext([Report.moves: data])
     }
 
-    /// The alarm was stopped and is going to ring again, unless the wearer is up.
-    static var stoppedAt: Date? {
-        let stopped = Date(timeIntervalSince1970: Store.defaults.double(forKey: Report.stopped))
-        return (0..<RingAgain.delay).contains(Date.now.timeIntervalSince(stopped)) ? stopped : nil
-    }
-
     /// What the iPhone says about the alarm. The icon shows it too, so it is redrawn
     /// when something changes.
     private static func save(status: [String: Any]) {
@@ -103,7 +90,6 @@ final class WatchLink: NSObject, WCSessionDelegate {
         Store.defaults.set(alarm, forKey: Report.alarm)
         Store.defaults.set(minutes, forKey: Report.minutes)
         Store.defaults.set(test, forKey: Report.testAlarm)
-        Store.defaults.set(status[Report.stopped] as? Double ?? 0, forKey: Report.stopped)
         guard changed else { return }
         let shown = alarm > Date.now.timeIntervalSince1970 ? Diary.time(Date(timeIntervalSince1970: alarm)) : "nessuna"
         Diary.add("dall'iPhone: sveglia \(shown)\(test > 0 ? ", prova" : ""), icona da aggiornare")

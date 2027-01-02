@@ -8,11 +8,7 @@ enum Refresh {
     static let nextKey = "nextWake"
 
     /// Shorter after the alarm, until the summary of the night has been sent.
-    /// Shorter still while steps can keep the alarm from ringing again.
-    private static var interval: TimeInterval {
-        if WatchLink.stoppedAt != nil { return 2 * 60 }
-        return Morning.isWaiting(now: .now) ? 5 * 60 : 15 * 60
-    }
+    private static var interval: TimeInterval { Morning.isWaiting(now: .now) ? 5 * 60 : 15 * 60 }
 
     /// watchOS decides when (and whether) to actually run this.
     static func schedule() {
@@ -133,8 +129,7 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
 
     private func check(_ task: WKRefreshBackgroundTask, source: String) {
         // By day a wake from watchOS has nothing new to say to the iPhone.
-        let idle = source == "sfondo" && WatchLink.stoppedAt == nil
-            && (10..<20).contains(Calendar.current.component(.hour, from: .now))
+        let idle = source == "sfondo" && (10..<20).contains(Calendar.current.component(.hour, from: .now))
         let work = Task {
             if idle {
                 // Keeps the recording going; the wearer may also have just got up.
@@ -143,8 +138,6 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
                 return task.setTaskCompletedWithSnapshot(false)
             }
             await WatchLink.shared.settle()
-            // Only now it is known whether the alarm has just been stopped.
-            if WatchLink.stoppedAt != nil { await MainActor.run { Refresh.scheduleIfNeeded() } }
             if Store.defaults.double(forKey: Report.testUntil) > Date.now.timeIntervalSince1970 {
                 TestAlerts.shared.post("Watch", "Mi sono SVEGLIATO (\(source)), ora rispondo all'iPhone")
             }
