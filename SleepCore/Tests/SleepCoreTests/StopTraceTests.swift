@@ -10,7 +10,18 @@ final class StopTraceTests: XCTestCase {
             else { trace.add(offset: offset, x: i.isMultiple(of: 2) ? 1.1 : 0.9, y: 0, z: 0) }
         }
         XCTAssertFalse(trace.isEmpty)
-        XCTAssertTrue(trace.text.contains("-15s: 0/?, -10s: 0/0°, -5s: 100/90°, +0s: ?"), trace.text)
+        XCTAssertTrue(trace.text.contains("-15s: 0/?/?, -10s: 0/0°/0°, -5s: 100/90°/90°, +0s: ?"), trace.text)
+    }
+
+    /// There and back in a second: the mean of the step hardly turns.
+    func testFlickOfTheWrist() {
+        var trace = StopTrace()
+        for i in 0..<500 { // 50 a second from -10 s to 0 s
+            let offset = -10 + Double(i) / 50
+            let turned = offset >= -3 && offset < -2
+            trace.add(offset: offset, x: turned ? 1 : 0, y: 0, z: turned ? 0 : 1)
+        }
+        XCTAssertTrue(trace.text.contains("-10s: 0/?/?, -5s: 0/14°/90°"), trace.text)
     }
 
     func testSamplesOutsideTheWindowAreIgnored() {

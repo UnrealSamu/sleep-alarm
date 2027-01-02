@@ -49,7 +49,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         if let stopped = Self.stoppedAt, let trace = await NightMonitor.shared.trace(around: stopped) {
             let steps = await Steps.count(from: stopped, to: stopped.addingTimeInterval(4 * 60))
             payload[Report.stopped] = stopped.timeIntervalSince1970
-            payload[Report.trace] = "\(trace.text). Passi nei 4 minuti dopo: \(steps)"
+            payload[Report.trace] = "\(trace). Passi nei 4 minuti dopo: \(steps.map { "\($0)" } ?? "sconosciuti")"
         }
         let start = Date.now
         let confirmation = Confirmation()

@@ -46,7 +46,7 @@ actor Morning {
         let end: Date
         let epochs: [Epoch]
         if hasAlarm && alarm <= now {
-            guard now.timeIntervalSince(alarm) < Self.fresh, await Steps.count(from: alarm, to: now) >= 20 else { return }
+            guard now.timeIntervalSince(alarm) < Self.fresh, (await Steps.count(from: alarm, to: now) ?? 0) >= 20 else { return }
             end = alarm
             epochs = await NightMonitor.shared.sleep(from: onset, to: alarm, limit: 4)
         } else {

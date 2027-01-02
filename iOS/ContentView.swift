@@ -46,7 +46,7 @@ struct ContentView: View {
         .onChange(of: scenePhase, initial: true) {
             service.refreshAuthorization()
             guard scenePhase == .active else { return }
-            Task { await AppCore.shared.pulse.askForMoves() }
+            Task { await AppCore.shared.pulse.appOpened() }
         }
     }
 
@@ -238,7 +238,7 @@ private struct DetailsView: View {
         } footer: {
             Text("Le notifiche segnalano ogni passaggio tra iPhone e Watch e si spengono dopo 2 ore.")
         }
-        Section("Registro") {
+        Section {
             Button(copied ? "Copiato" : "Copia tutto") {
                 UIPasteboard.general.string = service.fullReport + heart.report
                 copied = true
@@ -251,6 +251,13 @@ private struct DetailsView: View {
             NavigationLink("Movimenti") { LogView(title: "Movimenti", lines: service.moveLines) }
             NavigationLink("iPhone") { LogView(title: "iPhone", lines: service.log) }
             if heart.enabled { NavigationLink("Battito") { HeartView(heart: heart) } }
+        } header: {
+            Text("Registro")
+        } footer: {
+            if service.untracedStop != nil {
+                Text("Il Watch non ha ancora detto come si è mosso il polso all'ultimo stop. Riapri l'app 5 minuti "
+                    + "dopo lo stop, e copia quando questa scritta non c'è più.")
+            }
         }
         Section {
             Toggle("Raccogli il battito", isOn: $heart.enabled)
