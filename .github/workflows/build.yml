@@ -77,6 +77,8 @@ jobs:
             cat ~/Library/Logs/DiagnosticReports/SleepAlarmWatch*.ips || true
             exit 1
           fi
+          # Acceso, raddoppia il tempo di quello dell'iPhone.
+          xcrun simctl shutdown "$DEVICE"
       - name: Apri l'app dell'iPhone e controlla che resti aperta
         run: |
           # Due volte: la seconda trova i dati salvati dalla prima. Il primo avvio del simulatore è lento.
