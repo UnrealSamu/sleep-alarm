@@ -3,7 +3,7 @@ import XCTest
 
 final class ChargeFinderTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
-    private let awake = 0.1, asleep = 0.008, table = 0.001
+    private let awake = 0.1, asleep = 0.008, table = 0.0006
 
     private func at(_ minute: Int) -> Date { start.addingTimeInterval(Double(minute) * 60) }
 
@@ -25,8 +25,6 @@ final class ChargeFinderTests: XCTestCase {
 
     func testChargeIsNotSleep() {
         let night = epochs(evening)
-        // What went wrong until version 0.14.
-        XCTAssertEqual(OnsetDetector().onset(in: night), at(51))
         XCTAssertEqual(onset(night, [check(5, false), check(30, true), check(90, false)]), at(80))
     }
 
@@ -35,8 +33,12 @@ final class ChargeFinderTests: XCTestCase {
         XCTAssertEqual(onset(epochs(evening), [check(30, true), check(375, false)]), at(80))
     }
 
+    /// On the charger nothing is recorded. Without the charge, the doze before it is the onset.
     func testChargeSeenOnlyFromTheLevel() {
-        XCTAssertEqual(onset(epochs(evening), [check(5, false, 40), check(200, false, 80)]), at(80))
+        let night = epochs([(10, awake), (30, asleep), (60, table), (10, awake), (300, asleep)])
+            .filter { !(at(40)..<at(100)).contains($0.start) }
+        XCTAssertEqual(onset(night, [check(5, false, 40), check(200, false, 80)]), at(110))
+        XCTAssertEqual(onset(night, [check(5, false, 40), check(200, false, 40)]), at(10))
     }
 
     func testBumpOnTheChargerIsNotTheEnd() {
