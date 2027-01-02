@@ -69,10 +69,15 @@ final class AlarmService {
 
     private var duration: TimeInterval { Double(data.minutes) * 60 }
 
+    /// The user wants no alarm this night.
+    var reasonForNoAlarm: String? {
+        if !enabled { return "la sveglia automatica è spenta" }
+        return isCancelled(now: .now) ? "la sveglia di stanotte è stata cancellata" : nil
+    }
+
     /// Why there is no need to call the Watch.
     var reasonNotToCall: String? {
-        if !enabled { return "la sveglia automatica è spenta" }
-        if isCancelled(now: .now) { return "la sveglia di stanotte è stata cancellata" }
+        if let reasonForNoAlarm { return reasonForNoAlarm }
         let settled = planner.isSettled(
             onset: data.onset, upTo: data.upTo, alarm: alarmDate, duration: duration, now: .now)
         return settled && !isAlarmMissing ? "la sveglia è già a posto" : nil
@@ -118,18 +123,24 @@ final class AlarmService {
         if let problem = data.problem, let at = data.problemAt, now.timeIntervalSince(at) < 14 * 3600 {
             return problem
         }
-        if let night = planner.finishedNight(now: now), data.night?.nightKey != night {
+        if let night = planner.finishedNight(now: now) {
             let start = planner.windowStart(now: now)
-            let reason = lastAutomation < start
-                ? "le automazioni non sono partite. Controllale in Comandi Rapidi."
-                : lastSync < start
-                ? "il Watch non ha risposto. Di notte deve essere carico, al polso e vicino all'iPhone."
-                : "non ho trovato l'ora in cui ti sei addormentato."
-            return "Stanotte nessuna sveglia: \(reason)"
+            if data.night?.nightKey != night {
+                let reason = lastAutomation < start
+                    ? Self.noAutomation
+                    : lastSync < start
+                    ? "il Watch non ha risposto. Di notte deve essere carico, al polso e vicino all'iPhone."
+                    : "non ho trovato l'ora in cui ti sei addormentato."
+                return "Stanotte nessuna sveglia: \(reason)"
+            }
+            // Opening the app may have saved this night, but not the next one.
+            if lastAutomation < start { return "Stanotte \(Self.noAutomation)" }
         }
         guard now.timeIntervalSince(lastSync) > 30 * 3600 else { return nil }
         return "Il Watch non risponde da più di un giorno. Controlla che l'icona sia sul quadrante."
     }
+
+    private static let noAutomation = "le automazioni non sono partite. Controllale in Comandi Rapidi."
 
     /// The movements between the current onset and the alarm.
     var moves: [NightMove] {
@@ -337,7 +348,7 @@ final class AlarmService {
 
     func stopped(_ id: UUID?, at date: Date, state: String) {
         let isTest = id != nil && id == data.testID
-        let name = isTest ? "di prova" : id == data.alarmID ? "della notte" : "sconosciuta"
+        let name = isTest ? "di prova" : id == data.alarmID ? "della notte" : "diversa da quella impostata ora"
         let due = isTest ? data.testAlarm : id == data.alarmID ? alarmDate : nil
         let delay = due.map { ", \(Int(date.timeIntervalSince($0).rounded())) s dopo l'ora prevista" } ?? ""
         data.untracedStop = date
@@ -349,21 +360,23 @@ final class AlarmService {
         guard let waiting = data.untracedStop, abs(waiting.timeIntervalSince(stop)) < 1 else { return }
         data.untracedStop = nil
         note("polso attorno allo stop delle \(stop.formatted(date: .omitted, time: .standard)), "
-            + "movimento in millesimi di g / rotazione / rotazione più ampia di mezzo secondo: \(trace)")
+            + "movimento in millesimi di g / rotazione / rotazione più ampia in mezzo secondo: \(trace)")
     }
 
     /// Only while the app is running: iOS does not start it when an alarm rings.
     private func watchAlarms() {
         func ringing(_ alarms: [Alarm]) -> Set<UUID> { Set(alarms.filter { $0.state == .alerting }.map(\.id)) }
-        // What was already going on when the app started did not begin now.
+        // What was already going on when the app started did not begin now. iOS may also keep
+        // in its list, as if it rang, an alarm that was closed without the button.
         let atLaunch = ringing((try? AlarmManager.shared.alarms) ?? [])
-        if !atLaunch.isEmpty { note("all'avvio dell'app la sveglia stava già suonando") }
+        if !atLaunch.isEmpty { note("all'avvio dell'app iOS dava la sveglia in corso, forse già muta") }
+        let late = "in ritardo, se l'app era sospesa"
         Task { [weak self] in
             var before = atLaunch
             for await alarms in AlarmManager.shared.alarmUpdates {
                 let now = ringing(alarms)
-                if !now.subtracting(before).isEmpty { self?.note("iOS dice che la sveglia ha iniziato a suonare") }
-                if !before.subtracting(now).isEmpty { self?.note("iOS dice che la sveglia non suona più") }
+                if !now.subtracting(before).isEmpty { self?.note("iOS segnala: la sveglia suona (\(late))") }
+                if !before.subtracting(now).isEmpty { self?.note("iOS segnala: la sveglia non suona più (\(late))") }
                 before = now
             }
         }
@@ -416,7 +429,10 @@ final class AlarmService {
     }
 
     private func applyLatest() async {
-        if let onset = data.onset { await apply(onset: onset, arrived: false) }
+        // An alarm kept after its onset was withdrawn still follows the chosen duration. Once
+        // switched off, it does not come back.
+        let kept = alarmDate.flatMap { $0 > .now ? data.night?.onset : nil }
+        if let onset = data.onset ?? kept { await apply(onset: onset, arrived: false) }
     }
 
     /// `arrived` with a report of the Watch, not when the user changed something.
@@ -434,10 +450,13 @@ final class AlarmService {
             break
         case .tooLate(let target):
             let time = target.formatted(date: .omitted, time: .shortened)
+            guard arrived else { return note("la sveglia sarebbe stata alle \(time), già passate: non cambia niente") }
             note("dati arrivati troppo tardi: la sveglia era alle \(time)")
             // With a shorter sleep the time may be past while the alarm set before is still there.
-            if arrived, (alarmDate ?? .distantPast) <= .now {
-                warn("Sveglia non impostata: doveva suonare alle \(time), ma i dati del Watch sono arrivati dopo.")
+            if (alarmDate ?? .distantPast) <= .now {
+                let idle = (data.lastAutomation ?? .distantPast) < planner.windowStart(now: .now)
+                warn("Sveglia non impostata: doveva suonare alle \(time), ma "
+                    + (idle ? Self.noAutomation : "i dati del Watch sono arrivati dopo."))
             }
         case .ignore(let reason):
             note("ignorato: \(reason)")

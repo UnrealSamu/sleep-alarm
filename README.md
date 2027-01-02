@@ -18,7 +18,7 @@ Quando ti alzi, il Watch manda il resoconto della notte: ore di sonno, alzate, g
 
 Le app possono essere chiuse su entrambi i dispositivi. L'icona sul quadrante invece è necessaria: senza, watchOS non dà all'app il tempo di lavorare.
 
-L'avvio tra le 5:00 e le 8:00 usa ancora un audio muto e ripete la chiamata ogni 15 minuti. È la riserva dell'avvio delle 4:00, che non lo usa.
+L'avvio tra le 5:00 e le 8:00 usa ancora un audio muto e, finché la sveglia non è a posto, ripete la chiamata ogni 15 minuti. È la riserva dell'avvio delle 4:00, che non lo usa.
 
 ## Compilare
 
@@ -42,8 +42,8 @@ Se manca qualcosa, la schermata principale lo dice. In *Dettagli* ci sono le pro
 - Se scegli meno di 7 ore di sonno la sveglia può mancare, perché il Watch viene chiamato la prima volta alle 4:00.
 - Il tempo in carica non conta come sonno. Una ricarica breve può però sfuggire, se il Watch non viene controllato in quel momento: la batteria si conosce solo a passi del 5%.
 - Un Watch tolto dalla carica e lasciato su una scrivania in uso può sembrare un polso che dorme, se poi lo metti meno di mezz'ora prima di dormire.
-- Se entro un'ora e mezza dall'inizio del sonno ti alzi per più di 15 minuti, la notte ricomincia da quando torni a dormire.
-- Un sonnellino serale di circa un'ora e mezza o più può essere preso per l'inizio della notte.
+- Se entro un'ora e mezza dall'inizio del sonno ti alzi per più di 15 minuti, la notte ricomincia da quando torni a dormire. Lo stesso succede se entro 4 ore metti il Watch in carica per 45 minuti o più e poi lo rimetti.
+- Un sonnellino serale di circa un'ora e mezza o più può essere preso per l'inizio della notte, se dopo non carichi il Watch.
 - Le soglie in `OnsetDetector.swift` sono state confrontate con Salute solo su poche notti.
 - Il resoconto non conosce le fasi del sonno né i momenti in cui eri sveglio ma fermo. Se ti alzi per più di 15 minuti e poi torni a letto, può arrivare prima del tempo: ne arriva uno solo per notte.
 - Il battito viene raccolto solo per analisi: la sveglia non lo usa.

@@ -173,7 +173,7 @@ actor NightMonitor {
         }
         guard trace.isEmpty else { return trace.text }
         // After so long nothing more will come. On the charger nothing is recorded.
-        return age > 10 * 60 ? "nessun movimento registrato, forse il Watch era in carica" : nil
+        return age > 10 * 60 ? "nessun dato di movimento, forse il Watch era in carica" : nil
     }
 
     private func epochs(from: Date, to: Date) -> [Epoch] {

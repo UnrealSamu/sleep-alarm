@@ -32,7 +32,8 @@ final class PhonePulse {
         let withAudio = needsAudio
         service.automationStarted()
         service.note("AVVIO AUTOMATICO \(withAudio ? "con" : "senza") audio, iPhone \(state)")
-        if let reason = service.reasonNotToCall { return service.note(reason) }
+        // Also with an alarm that looks settled: it may have been set for a doze.
+        if let reason = service.reasonForNoAlarm { return service.note(reason) }
         let began = Date.now
         holdInBackground()
         if withAudio {
@@ -48,7 +49,7 @@ final class PhonePulse {
             try? await Task.sleep(for: .milliseconds(100))
         }
         let before = service.lastSync
-        if withAudio { beat() } else { call() }
+        call()
         while service.lastSync == before && Date.now.timeIntervalSince(began) < 25 {
             try? await Task.sleep(for: .milliseconds(250))
         }
