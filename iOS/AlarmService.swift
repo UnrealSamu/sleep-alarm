@@ -31,6 +31,8 @@ final class AlarmService {
         var watchDiary: String?
         var testUntil: Date?
         var testAlarm: Date?
+        var testID: UUID?
+        var again: RingAgain?
         /// When the Watch sent the latest report used.
         var lastSentAt: Date?
         /// How far the movement was read when the current onset was confirmed.
@@ -289,11 +291,66 @@ final class AlarmService {
         }.value
     }
 
+    // MARK: - Ringing again
+
+    /// When the alarm was stopped, while it is still going to ring again.
+    var stoppedAt: Date? { data.again.flatMap { $0.isPending(now: .now) ? $0.stoppedAt : nil } }
+
+    /// Returns only when iOS has the new alarm, or after a stop that needs none.
+    func ringAgain(after stopped: UUID) async {
+        let now = Date.now
+        await enqueue { service in
+            // iOS told the same stop twice.
+            if service.data.again?.stoppedID == stopped { return }
+            let isTest = stopped == service.data.testID
+            guard isTest || stopped == service.data.alarmID || stopped == service.data.again?.ringID,
+                  var again = RingAgain.next(after: stopped, isTest: isTest, previous: service.data.again, now: now)
+            else { return service.note("la sveglia non risuona più") }
+            do {
+                again.ringID = try await service.create(at: again.ringsAt, title: "Sveglia, di nuovo")
+                service.data.again = again
+                service.note("la sveglia risuona alle \(again.ringsAt.formatted(date: .omitted, time: .standard)), "
+                    + "se non ti alzi (\(again.count)ª volta)")
+            } catch {
+                service.note("ERRORE, la sveglia non risuona: \(error.localizedDescription)")
+            }
+        }.value
+    }
+
+    /// The Watch counted the steps after the stop.
+    func receive(steps: Int, since: Date) async {
+        await enqueue { service in
+            guard let again = service.data.again, again.isPending(now: .now) else { return }
+            if again.isUp(steps: steps, since: since) {
+                service.cancelAgain("in piedi, \(steps) passi")
+            } else {
+                service.note("passi dopo la sveglia: \(steps), risuona ancora")
+            }
+        }.value
+    }
+
+    /// Whoever opens the app is awake.
+    func appOpened() {
+        enqueue { $0.cancelAgain("app aperta") }
+    }
+
+    private func cancelAgain(_ reason: String) {
+        guard let again = data.again, again.isPending(now: .now), let id = again.ringID else { return }
+        do {
+            try AlarmManager.shared.cancel(id: id)
+            data.again?.ringID = nil
+            note("la sveglia non risuona: \(reason)")
+            statusChanged()
+        } catch {
+            note("errore cancellazione: \(error.localizedDescription)")
+        }
+    }
+
     func testAlarm() {
         enqueue { service in
             do {
                 let date = Date.now.addingTimeInterval(120)
-                _ = try await service.create(at: date, title: "Prova")
+                service.data.testID = try await service.create(at: date, title: "Prova")
                 service.note("sveglia di prova tra 2 minuti")
                 service.data.testAlarm = date
                 service.statusChanged()
@@ -311,6 +368,8 @@ final class AlarmService {
                 }
                 service.data.alarmID = nil
                 service.data.testAlarm = nil
+                service.data.testID = nil
+                service.data.again?.ringID = nil
                 if let night = service.data.night, let alarm = night.alarmDate, alarm > .now {
                     service.data.night = NightState(nightKey: night.nightKey, cancelled: true)
                 }
@@ -398,6 +457,7 @@ final class AlarmService {
     }
 
     private func cancelAutomatic() {
+        if data.again?.isTest == false { cancelAgain("sveglia automatica spenta") }
         guard let id = data.alarmID, let alarmDate, alarmDate > .now else { return }
         do {
             // Without the alarm in iOS there is nothing to cancel.

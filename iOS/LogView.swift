@@ -46,7 +46,7 @@ private struct LogEntry: Identifiable {
         func has(_ words: String...) -> Bool { words.contains { text.localizedCaseInsensitiveContains($0) } }
         if has("errore", "non ancora consegnata", "non riuscit", "negato", "senza permesso", "troppo tardi",
                "nessuna risposta", "non resta sveglio", "non permess") { return .problem }
-        if has("sveglia impostata", "sveglia cancellata", "sveglie dell'app cancellate", "sveglia di prova") { return .alarm }
+        if has("sveglia impostata", "sveglia cancellata", "sveglie dell'app cancellate", "sveglia di prova", "risuona") { return .alarm }
         if has("risveglio chiesto", "non era ancora arrivato", "ignorato") || text.hasPrefix("icona") { return .minor }
         if has("risveglio da", "risveglio dall", "avvio automatico", "chiamata") { return .wake }
         if has("consegnata", "risposta", "Watch:") { return .answer }
