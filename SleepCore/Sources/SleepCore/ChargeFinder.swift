@@ -26,10 +26,11 @@ public struct ChargeFinder: Sendable {
     public var restMinutes = 5
     public var nearMinutes = 10
     /// After the charger the watch may lie on a desk in use, which looks like a sleeping wrist.
-    /// It was a desk if the first to wear it, within these minutes, is awake for a while.
+    /// It was a desk if the first to wear it, within these minutes, is awake for longer than
+    /// one normally gets up at night.
     public var deskMinutes = 240
-    public var awakeMinutes = 30
-    public var awakeAmongMinutes = 40
+    public var awakeMinutes = 36
+    public var awakeAmongMinutes = 45
     /// A higher level means a charge that no check has seen.
     public var minimumRise = 2
 

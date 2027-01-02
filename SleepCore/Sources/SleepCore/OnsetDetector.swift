@@ -74,7 +74,9 @@ public struct Posture: Codable, Equatable, Sendable {
 /// starting values: tune them against the data in the Health app.
 public struct OnsetDetector: Sendable {
     public var stillThreshold = 0.02
-    /// A wrist moves at least this much once in the window.
+    /// A wrist moves at least this much once in the window, even in the stillest sleep.
+    public var twitchThreshold = 0.002
+    /// Someone is wearing it: see `wornMinutes`.
     public var wristThreshold = 0.004
     /// A watch lying on something measures 0.0006-0.0007 g in the logs, the stillest hour
     /// of sleep 0.0009 g: below this for more than half of the window, nobody wears it.
@@ -87,6 +89,10 @@ public struct OnsetDetector: Sendable {
     public var rejectAwakeMinutes = 18
     public var rejectAmongMinutes = 24
     public var rejectLookAheadMinutes = 90
+    /// A charge tells more than movement, so it counts for longer: an hour or two still before
+    /// the television, then the charger, is not the night.
+    public var chargeLookAheadMinutes = 240
+    public var longChargeMinutes = 45
     /// A bump on a table gives one or two lively minutes, a wrist more.
     public var wornMinutes = 3
 
@@ -100,7 +106,7 @@ public struct OnsetDetector: Sendable {
             let window = epochs[first..<(first + windowMinutes)]
             guard epochs[first].activity < stillThreshold,
                   isContiguous(window),
-                  window.contains(where: { $0.activity >= wristThreshold }),
+                  window.contains(where: { $0.activity >= twitchThreshold }),
                   window.filter({ $0.activity >= tableThreshold }).count * 2 >= windowMinutes,
                   !window.contains(where: { epoch in
                       charging.contains { epoch.start >= $0.start && epoch.start < $0.end }
@@ -121,14 +127,15 @@ public struct OnsetDetector: Sendable {
 
     private func wokeUp(after first: Int, in epochs: [Epoch], charging: [DateInterval]) -> Bool {
         let start = epochs[first].start
-        let limit = start.addingTimeInterval(Double(rejectLookAheadMinutes) * 60)
-        // Nobody puts the watch on the charger asleep: if the charge lasted longer than the rest
-        // before it, the night had not begun. Until the watch is worn again the onset stays,
-        // because the wearer may have gone on sleeping without it.
+        // Nobody puts the watch on the charger asleep: after a long charge, or one longer than
+        // the rest before it, the night has yet to begin. Until the watch is worn again the onset
+        // stays, because the wearer may have gone on sleeping without it.
         if charging.contains(where: {
-            $0.start > start && $0.start <= limit && $0.duration >= $0.start.timeIntervalSince(start)
-                && isWorn(after: $0.end, in: epochs)
+            let rest = $0.start.timeIntervalSince(start)
+            return rest > 0 && rest <= Double(chargeLookAheadMinutes) * 60
+                && $0.duration >= min(rest, Double(longChargeMinutes) * 60) && isWorn(after: $0.end, in: epochs)
         }) { return true }
+        let limit = start.addingTimeInterval(Double(rejectLookAheadMinutes) * 60)
         let active = epochs[(first + windowMinutes)...].prefix { $0.start <= limit }.map { $0.activity >= stillThreshold }
         var run = 0, count = 0
         for (index, isActive) in active.enumerated() {

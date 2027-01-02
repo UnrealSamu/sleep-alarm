@@ -6,7 +6,8 @@ import Foundation
 public struct StopTrace: Sendable {
     public static let step: TimeInterval = 5
     /// Half seconds in a step. A flick of the wrist can silence the alarm too, and is over in
-    /// about a second: the mean of a whole step hides it.
+    /// about a second: the mean of a whole step hides it. Its speed tells it from reaching for
+    /// the iPhone.
     private static let halves = 10
     /// Before and after the stop.
     public static let margin: TimeInterval = 40
@@ -41,8 +42,8 @@ public struct StopTrace: Sendable {
     public var isEmpty: Bool { slots.allSatisfy { $0.n == 0 } }
 
     /// For each step the movement in thousandths of g, how far the arm turned since the step
-    /// before, and the widest turn of half a second, such as "-5s: 120/35°/80°". "?" where
-    /// there is no data.
+    /// before, and the widest turn from one half second to the next, such as "-5s: 120/35°/80°".
+    /// "?" where there is no data.
     public var text: String {
         slots.indices.map { index in
             let start = Int(Double(index) * Self.step - Self.margin)
@@ -52,8 +53,8 @@ public struct StopTrace: Sendable {
             let mean = slot.sum / slot.n
             let movement = max(0, slot.squares / slot.n - mean * mean).squareRoot()
             let turn = index > 0 ? Self.angle(slots[index - 1], slot) : nil
-            let widest = index > 0 ? short[(index * Self.halves)..<((index + 1) * Self.halves)]
-                .compactMap { Self.angle(slots[index - 1], $0) }.max() : nil
+            let first = index * Self.halves
+            let widest = (max(first, 1)..<(first + Self.halves)).compactMap { Self.angle(short[$0 - 1], short[$0]) }.max()
             func degrees(_ angle: Int?) -> String { angle.map { "\($0)°" } ?? "?" }
             return label + "\(Int((movement * 1000).rounded()))/\(degrees(turn))/\(degrees(widest))"
         }

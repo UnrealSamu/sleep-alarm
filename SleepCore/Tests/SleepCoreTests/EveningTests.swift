@@ -36,6 +36,12 @@ final class EveningTests: XCTestCase {
         XCTAssertEqual(onset(night, [(90, true, 60), (130, false, 80), (300, false, 75)]), 123)
     }
 
+    /// Half an hour up at night is not the moment it was put on either.
+    func testWornThreeMinutesBeforeSleepThenUpForHalfAnHour() {
+        let night = epochs([(60, awake), (60, charger), (3, up), (120, asleep), (30, up), (200, asleep)])
+        XCTAssertEqual(onset(night, [(90, true, 60), (130, false, 80)]), 123)
+    }
+
     func testShortChargeThenSleep() {
         let night = epochs([(60, awake), (15, charger), (12, up), (100, asleep), (8, up), (120, asleep)])
         XCTAssertEqual(onset(night, [(55, false, 40), (100, false, 55)]), 87)
@@ -60,6 +66,12 @@ final class EveningTests: XCTestCase {
         XCTAssertEqual(onset(night, [(65, false, 40), (100, true, 60), (190, false, 80)]), 173)
     }
 
+    /// An hour and forty minutes still before the television, the charger only later.
+    func testLongRestBeforeTheCharger() {
+        let night = epochs([(30, awake), (100, asleep), (45, awake), (90, charger), (90, awake), (200, asleep)])
+        XCTAssertEqual(onset(night, [(150, false, 40), (200, true, 60), (280, false, 80)]), 355)
+    }
+
     /// Two hours awake after a doze, but never 15 active minutes in a row.
     func testDozeBeforeAQuietEvening() {
         let quiet = [Double](repeating: 0.06, count: 13) + [0.015]
@@ -82,6 +94,16 @@ final class EveningTests: XCTestCase {
 
     func testFourteenMinutesUpKeepTheOnset() {
         XCTAssertEqual(onset(epochs([(60, awake), (40, asleep), (14, up), (200, asleep)])), 60)
+    }
+
+    /// Without one lively minute: found 41 minutes later.
+    func testStillFromTheFirstMinute() {
+        XCTAssertEqual(onset(epochs([(60, awake), (60, Array(asleep.dropLast())), (1, [0.006]), (60, asleep)])), 60)
+    }
+
+    func testShortChargeAtNightKeepsTheOnset() {
+        let night = epochs([(60, awake), (120, asleep), (20, charger), (3, up), (200, asleep)])
+        XCTAssertEqual(onset(night, [(170, false, 40), (190, true, 50), (210, false, 60)]), 60)
     }
 
     /// Whoever takes the watch off at night may go on sleeping without it.

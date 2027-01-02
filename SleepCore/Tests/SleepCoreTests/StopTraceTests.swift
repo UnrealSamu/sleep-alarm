@@ -10,7 +10,7 @@ final class StopTraceTests: XCTestCase {
             else { trace.add(offset: offset, x: i.isMultiple(of: 2) ? 1.1 : 0.9, y: 0, z: 0) }
         }
         XCTAssertFalse(trace.isEmpty)
-        XCTAssertTrue(trace.text.contains("-15s: 0/?/?, -10s: 0/0°/0°, -5s: 100/90°/90°, +0s: ?"), trace.text)
+        XCTAssertTrue(trace.text.contains("-15s: 0/?/0°, -10s: 0/0°/0°, -5s: 100/90°/90°, +0s: ?"), trace.text)
     }
 
     /// There and back in a second: the mean of the step hardly turns.
@@ -21,7 +21,17 @@ final class StopTraceTests: XCTestCase {
             let turned = offset >= -3 && offset < -2
             trace.add(offset: offset, x: turned ? 1 : 0, y: 0, z: turned ? 0 : 1)
         }
-        XCTAssertTrue(trace.text.contains("-10s: 0/?/?, -5s: 0/14°/90°"), trace.text)
+        XCTAssertTrue(trace.text.contains("-10s: 0/?/0°, -5s: 0/14°/90°"), trace.text)
+    }
+
+    /// Reaching for the iPhone turns the arm as much, but slowly.
+    func testSlowTurnIsNotAFlick() {
+        var trace = StopTrace()
+        for i in 0..<500 {
+            let angle = max(0, Double(i) / 250 - 1) * .pi / 2
+            trace.add(offset: -10 + Double(i) / 50, x: sin(angle), y: 0, z: cos(angle))
+        }
+        XCTAssertTrue(trace.text.contains("-5s: 0/45°/9°"), trace.text)
     }
 
     func testSamplesOutsideTheWindowAreIgnored() {

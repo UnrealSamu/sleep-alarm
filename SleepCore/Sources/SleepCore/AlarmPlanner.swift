@@ -27,7 +27,8 @@ public struct NightState: Codable, Equatable, Sendable {
 public struct AlarmPlanner: Sendable {
     public var calendar: Calendar
     public var minimumChange: TimeInterval = 120
-    /// The detector can reject an onset by looking at the 90 minutes after it.
+    /// The detector can reject an onset by looking at the 90 minutes after it. A charge can
+    /// reject it later too: that is why every automation asks the Watch at least once.
     public var settledAfter: TimeInterval = 2 * 3600
     /// An alarm that rang earlier than this was set for a doze: the night still needs its own.
     public var wrongBy: TimeInterval = 3600
